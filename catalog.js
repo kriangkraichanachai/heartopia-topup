@@ -23,7 +23,7 @@ const quotes = new Map();
 const shopMarkets = markets.filter(m=>m.id!=="th-htp").map(m=>({...m,id:"game-"+m.id,shop:"ร้านเกม",prices:{}}));
 const targetMarkets = [
   ["th","ไทย","THB"], ["jp","ญี่ปุ่น","JPY"], ["kr","เกาหลีใต้","KRW"],
-  ["tw","ไต้หวัน","TWD"], ["us","สหรัฐฯ","USD"], ["my","มาเลเซีย","MYR"],
+  ["tw","ไต้หวัน","TWD"], ["my","มาเลเซีย","MYR"],
   ["ph","ฟิลิปปินส์","PHP"], ["id","อินโดนีเซีย","IDR"], ["pk","ปากีสถาน","PKR"]
 ];
 for (const [code,country,currency] of targetMarkets) {
@@ -33,7 +33,7 @@ for (const [code,country,currency] of targetMarkets) {
 }
 const existingCurrencies = new Set(markets.map(m => m.currency));
 for (const currency of Intl.supportedValuesOf("currency")) {
-  if (existingCurrencies.has(currency)) continue;
+  if (currency === "USD" || existingCurrencies.has(currency)) continue;
   shopMarkets.push({id:"game-"+currency.toLowerCase(),country:"หน้าร้าน "+currency,currency,shop:"ร้าน XD",prices:{}});
 }
 for (const m of shopMarkets) {
@@ -118,7 +118,7 @@ function render() {
   }));
   const available = new Set(rows.map(row => row.m.country));
   const pending = targetMarkets.filter(([,country]) => !available.has(country)).map(([,country]) => country);
-  el("target-status").textContent = "ราคาเทียบเป็นบาทได้สำหรับแพ็กนี้ "+(9-pending.length)+"/9 ตลาดหลัก"+
+  el("target-status").textContent = "ราคาเทียบเป็นบาทได้สำหรับแพ็กนี้ "+(targetMarkets.length-pending.length)+"/"+targetMarkets.length+" ตลาดหลัก"+
     (pending.length ? " · รอราคาหรือเรทของ "+pending.join(", ") : "");
   el("rate-note").textContent="เรทกลาง ณ "+dateText(fx.time);
 }
@@ -211,7 +211,7 @@ async function importShop() {
   el("market-label").hidden=true;
   message.textContent="ยังอ่านราคาแพ็กที่เทียบได้จากแท็บร้านไม่ได้ เปิดหน้าที่เห็นชื่อแพ็กและราคาแล้วกดไอคอนอีกครั้ง";
   if (!Array.isArray(draft?.rows) || Date.now()-draft.time>30*60*1000) return;
-  const aliases={USD:["USD","US$"],THB:["THB","฿"],TWD:["TWD","NTD","NT$"],SGD:["SGD","S$"],MYR:["MYR","RM"],PHP:["PHP","₱"]};
+  const aliases={THB:["THB","฿"],TWD:["TWD","NTD","NT$"],SGD:["SGD","S$"],MYR:["MYR","RM"],PHP:["PHP","₱"]};
   const candidates=new Map();
   for (const m of shopMarkets) {
     if (draft.origin==="https://webpay.starforce.tw" && m.currency!=="TWD") continue;
