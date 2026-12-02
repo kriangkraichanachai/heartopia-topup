@@ -7,6 +7,57 @@ const { chromium } = require("playwright-core");
 
 const extension = path.resolve(__dirname, "..");
 const origin = "https://webpay.xd.com";
+test("opening the panel discovers XD SKUs beyond page one and compares them across shop tabs", async t => {
+  const context=await chromium.launchPersistentContext("",{
+    executablePath:process.env.CHROMIUM_PATH || chromium.executablePath(),headless:true,
+    args:["--disable-extensions-except="+extension,"--load-extension="+extension,"--disable-background-networking",
+      "--host-resolver-rules=MAP * ~NOTFOUND"]
+  });
+  t.after(()=>context.close());
+  await context.route(/^https?:/,route=>{
+    const url=new URL(route.request().url());
+    if (url.origin!==origin) return route.abort();
+    const japan=url.searchParams.has("fixture-jp");
+    const item=(sku,name,amount,extra={})=>({productSkuCode:sku,productSkuName:name,
+      salePrice:amount,currency:japan?"JPY":"THB",quantity:99,...extra});
+    const products=[item("d60","60 Heart Diamonds",50),item("a",japan?"週末パック":"แพ็กสุดสัปดาห์",japan?100:35),
+      item("b","แพ็กสุดสัปดาห์",japan?250:90),item("sold","Sold out",60,{quantity:0}),item("us","USD pack",1,{currency:"USD"})];
+    return route.fulfill({contentType:"text/html; charset=utf-8",body:`<div id="products"><div class="product-card">
+      <span class="product-name">60 Heart Diamonds</span></div></div><script>
+      const items=${JSON.stringify(products)};
+      const products=document.getElementById("products");
+      products.__vue__={_setupProxy:{processedData:{flattenedProducts:items},
+        filteredProducts:items.slice(0,2),paginatedProducts:items.slice(0,1),selectedSkuCode:"d60"}};
+      </script>`});
+  });
+  const worker=context.serviceWorkers()[0] || await context.waitForEvent("serviceworker");
+  const panel=await context.newPage();
+  const panelUrl=new URL("app.html",worker.url()).href;
+  const opened=context.waitForEvent("page");
+  await panel.goto(panelUrl);
+  const shop=await opened;
+  // Chromium may start a worker-created tab before Playwright attaches its fixture route.
+  const initial=await worker.evaluate(async()=> (await chrome.tabs.query({url:"https://webpay.xd.com/heartopia*"})).map(t=>t.url));
+  assert.deepEqual(initial,[origin+"/heartopia?lang=th_TH"]);
+  await shop.goto(initial[0]);
+  const first=panel.locator("#catalog-packs button:visible").filter({hasText:"แพ็กสุดสัปดาห์"});
+  await first.nth(1).waitFor();
+  assert.equal(await first.count(),2);
+  await first.filter({hasText:"35 THB"}).click();
+  await panel.locator("#winner").getByText(/ตลาดเดียว/).waitFor();
+  assert.equal(context.pages().filter(p=>p.url().startsWith(origin)).length,1);
+  assert.equal(await panel.locator("#catalog-packs button:visible").filter({has:panel.getByText("60",{exact:true})}).count(),1);
+  const jp=await context.newPage();
+  await jp.goto(origin+"/heartopia?fixture-jp");
+  await first.filter({hasText:"100 JPY"}).click();
+  await panel.locator("#winner").getByText(/ร้าน XD ญี่ปุ่น/).waitFor();
+  assert.match(await panel.locator("#ranking").innerText(),/35 THB/);
+  await panel.reload();
+  await panel.locator("#ranking").getByText(/100 JPY/).waitFor();
+  assert.equal(await worker.evaluate(async()=>Object.keys(await chrome.storage.local.get(null))
+    .some(k=>k.includes("xd:sold") || k.includes("xd:us"))),false);
+  assert.equal(context.pages().filter(p=>p.url().startsWith(origin)).length,2);
+});
 const shopFixture = `<!doctype html><meta charset="utf-8">
   <div class="ant-form-item"><label>Character</label><select><option>Test Player</option></select></div>
   <div class="ant-form-item"><label>Server</label><select><option>SEA</option></select></div>

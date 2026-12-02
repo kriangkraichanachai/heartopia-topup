@@ -1,4 +1,4 @@
-import {shopPrices} from "./shop-prices.js";
+import {shopEntries} from "./shop-prices.js";
 import { packs } from "./markets.js";
 import { checkoutPanel } from "./checkout.js";
 
@@ -57,18 +57,25 @@ for (const m of shopMarkets) {
     }
   }
 }
-let selected = packs.find(p=>p.id===sessionStorage.getItem("heartopia.pack")) || packs[0];
+let restoreId=sessionStorage.getItem("heartopia.pack");
+let selected = packs.find(p=>p.id===restoreId) || packs[0];
+const discovered=new Map(), variants=new Map();
 let filter = "ทั้งหมด";
 let showCountries = cached("showCountries") !== false;
 const cards = new Map();
 const checkout = checkoutPanel();
+function priceKey(saved,pack) {
+  if (saved?.prices[pack.id]) return pack.id;
+  return pack.legacyId && variants.get(pack.legacyId)?.size===1 ? pack.legacyId : pack.id;
+}
 function offers(pack) {
   return shopMarkets.flatMap(m => {
     const saved = quotes.get(m.id);
-    const amount = (saved ? saved.prices : m.prices)[pack.id];
+    const key=priceKey(saved,pack);
+    const amount = (saved ? saved.prices : m.prices)[key];
     if (!validAmount(amount) || !validAmount(fx.rates[m.currency])) return [];
     return [{m, amount, cents:Math.round(amount / fx.rates[m.currency] * 100),
-      date:saved ? "อ่านราคา "+dateText(saved.times?.[pack.id] ?? saved.time) : m.date}];
+      date:saved ? "อ่านราคา "+dateText(saved.times?.[key] ?? saved.time) : m.date}];
   }).sort((a,b)=>a.cents-b.cents);
 }
 function lowest(rows) {
@@ -85,18 +92,18 @@ function node(tag, className, text) {
   return element;
 }
 function render() {
+  el("other-packs").hidden=!Array.from(discovered.values()).some(p=>p.category==="แพ็กอื่น");
   sessionStorage.setItem("heartopia.pack",selected.id);
   checkout.select(selected, fx.rates);
   for (const [pack, card] of cards) {
-    card.hidden = filter !== "ทั้งหมด" && filter !== pack.category;
+    card.hidden = variants.has(pack.id) || (filter !== "ทั้งหมด" && filter !== pack.category);
     card.setAttribute("aria-pressed",String(pack===selected));
     const rows = offers(pack);
-    const best = lowest(rows);
-    card.querySelector(".price").textContent = best?.total || "รอราคาเปรียบเทียบ";
+    card.querySelector(".price").textContent = rows.length ? baht.format(rows[0].cents/100) : "รอราคาเปรียบเทียบ";
     const place = card.querySelector(".place");
     place.replaceChildren();
-    place.hidden = !showCountries || !best;
-    if (best && showCountries) {
+    place.hidden = !showCountries || !rows.length;
+    if (rows.length && showCountries) {
       const shown = new Set();
       for (const {m, amount, cents} of rows) {
         if (cents !== rows[0].cents) break;
@@ -115,7 +122,8 @@ function render() {
   }
   el("catalog-summary").textContent=selected.name;
   const rows=offers(selected), best=lowest(rows);
-  el("winner").textContent=best ? "ราคาต่ำสุดในตลาด XD ที่เทียบได้ · "+best.sellers+" ≈ "+best.total : "ยังมีราคาไม่พอสำหรับเทียบข้ามประเทศ";
+  el("winner").textContent=best ? "ราคาต่ำสุดในตลาด XD ที่เทียบได้ · "+best.sellers+" ≈ "+best.total :
+    rows.length ? "มีราคา XD จาก "+rows[0].m.country+" ตลาดเดียว · รอราคาแพ็กเดียวกันจากตลาดอื่น" : "ยังมีราคาไม่พอสำหรับเทียบข้ามประเทศ";
   el("mobile-summary").textContent="ดูราคา XD ทุกตลาดของ "+selected.name+" ↓";
   el("comparison-info").textContent = "แพ็กที่เลือกเทียบได้ "+new Set(rows.map(r=>r.m.country)).size+" ตลาด · เรทกลาง "+dateText(fx.time);
   el("ranking").replaceChildren(...rows.map(({m,amount,cents,date})=>{
@@ -130,7 +138,7 @@ function render() {
   for (const [code,country,currency] of targetMarkets) {
     if (available.has(country)) continue;
     const saved=quotes.get("game-"+code);
-    if (validAmount(saved?.prices[selected.id])) missingRate.push(country+" ("+currency+")");
+    if (validAmount(saved?.prices[priceKey(saved,selected)])) missingRate.push(country+" ("+currency+")");
     else if (saved) missingPack.push(country);
     else unseen.push(country);
   }
@@ -144,11 +152,11 @@ function render() {
   el("rate-note").textContent="เรทกลาง ณ "+dateText(fx.time)+(fx.fallback.length
     ? " · "+fx.fallback.join(", ")+" ใช้เรทสำรอง ณ "+dateText(sourceRates.time) : "");
 }
-for (const pack of packs) {
+function addCard(pack) {
   const card=node("button","pack"); card.type="button";
   const heading = node("span", "pack-heading");
   if (pack.category === "เพชรหัวใจ") {
-    const [base, bonus] = pack.id.split("+").map(Number);
+    const [base, bonus] = (pack.legacyId || pack.id).split("+").map(Number);
     heading.append(node("strong","pack-count",formatLocal(base)), node("span","pack-unit","เพชรหัวใจ"));
     if (bonus) {
       card.append(node("span","bonus-chip","โบนัส +"+formatLocal(bonus)));
@@ -160,11 +168,36 @@ for (const pack of packs) {
   }
   card.append(heading,node("span","price"),node("span","place"));
   card.onclick=()=>{
+    restoreId=null;
     selected=pack;
     render();
     el("checkout-title").focus();
   };
   cards.set(pack,card); el("catalog-packs").append(card);
+}
+for (const pack of packs) addCard(pack);
+function registerPack(row) {
+  if (!row.packId.startsWith("xd:") || !row.name) return;
+  const known=packs.find(p=>p.id===row.legacyId);
+  let pack=discovered.get(row.packId);
+  if (!pack) {
+    pack={id:row.packId,sku:row.packId.slice(3),name:row.name,category:"แพ็กอื่น"};
+    discovered.set(pack.id,pack);
+    addCard(pack);
+  }
+  if (known && !pack.legacyId) {
+    pack.legacyId=known.id; pack.name=known.name; pack.category=known.category;
+    if (!variants.has(known.id)) variants.set(known.id,new Set());
+    variants.get(known.id).add(pack.id);
+    if (variants.get(known.id).size>1) {
+      for (const id of variants.get(known.id)) discovered.get(id).requiresSku=true;
+    }
+    cards.get(pack).remove();
+    addCard(pack);
+    cards.get(known).after(cards.get(pack));
+    if (selected===known) selected=pack;
+  }
+  if (restoreId===pack.id) {selected=pack;restoreId=null;}
 }
 const countryButton = el("toggle-countries");
 function countryLabel() {
@@ -178,12 +211,15 @@ countryButton.onclick = () => {
   countryLabel();
   render();
 };
-for (const label of ["ทั้งหมด","เพชรหัวใจ","สมาชิก"]) {
+for (const label of ["ทั้งหมด","เพชรหัวใจ","สมาชิก","แพ็กอื่น"]) {
   const btn=node("button","",label); btn.type="button";
+  if (label==="แพ็กอื่น") {btn.id="other-packs";btn.hidden=true;}
   btn.setAttribute("aria-pressed",String(filter===label));
   btn.onclick=()=>{
     filter=label;
-    if (label!=="ทั้งหมด" && selected.category!==label) selected=packs.find(p=>p.category===label);
+    restoreId=null;
+    if (label!=="ทั้งหมด" && selected.category!==label)
+      selected=Array.from(cards.keys()).find(p=>p.category===label && !variants.has(p.id)) || selected;
     for (const other of el("filters").children) other.setAttribute("aria-pressed",String(other===btn));
     render();
   };
@@ -219,6 +255,7 @@ function applyShopPrice(row) {
   if (row.origin !== "https://webpay.xd.com") return;
   const market=shopMarkets.find(m=>m.currency===row.currency);
   if (!market || !validAmount(row.amount)) return;
+  if (row.packId.startsWith("xd:")) registerPack(row);
   const prev=quotes.get(market.id);
   const previousTime=prev?.times?.[row.packId] ?? (prev?.prices?.[row.packId] ? prev.time : 0);
   if (previousTime > row.time) return;
@@ -231,7 +268,10 @@ if (globalThis.chrome?.storage?.local) {
   chrome.storage.onChanged.addListener((changes,area)=>{
     if (area!=="local") return;
     for (const [key,change] of Object.entries(changes)) {
-      if (key.startsWith("xd.price.") && change.newValue) applyShopPrice(change.newValue);
+      if (key.startsWith("xd.price.") && change.newValue) {
+        applyShopPrice(change.newValue);
+        el("catalog-sync").textContent="อ่านแพ็กจากแท็บร้าน XD แล้ว";
+      }
     }
     render();
   });
@@ -250,13 +290,12 @@ async function importShop() {
   el("market-label").hidden=true;
   message.textContent="ยังอ่านราคาแพ็กที่เทียบได้จากแท็บร้านไม่ได้ เปิดหน้าที่เห็นชื่อแพ็กและราคาแล้วกดไอคอนอีกครั้ง";
   if (!Array.isArray(draft?.rows) || Date.now()-draft.time>30*60*1000) return;
-  const candidates=shopPrices(draft);
-  if (!candidates.size) return;
-  for (const [currency,prices] of candidates) {
-    for (const [packId,amount] of Object.entries(prices)) {
-      applyShopPrice({currency,packId,amount,time:draft.time,origin:draft.origin});
-    }
+  const candidates=new Set();
+  for (const row of shopEntries(draft)) {
+    candidates.add(row.currency);
+    applyShopPrice({...row,time:draft.time,origin:draft.origin});
   }
+  if (!candidates.size) return;
   render();
   const choices=shopMarkets.filter(m=>candidates.has(m.currency));
   const connect = market => {
@@ -279,4 +318,15 @@ window.addEventListener("hashchange",()=>{
   if (/^#import=[a-f0-9-]{36}$/i.test(location.hash)) location.reload();
 });
 refreshPrices();
+if (globalThis.chrome?.runtime?.id) {
+  const status=el("catalog-sync");
+  el("catalog-shop").onclick=event=>{
+    event.preventDefault();
+    chrome.runtime.sendMessage({type:"focus-xd-shop"}).catch(()=>window.open(el("catalog-shop").href,"_blank","noopener"));
+  };
+  chrome.runtime.sendMessage({type:"sync-xd-catalog"}).then(result=>{
+    status.textContent=result?.count ? "อ่านแพ็กจากแท็บร้าน XD แล้ว" :
+      "รอรายการแพ็กจากร้าน XD · ถ้าร้านขอให้ล็อกอินหรือเลือกตัวละคร ให้ทำในแท็บร้าน";
+  }).catch(()=>{status.textContent="เปิดแท็บร้าน XD เพื่ออ่านแพ็ก";});
+}
 importShop().catch(()=>{el("import-status").textContent="อ่านราคาที่ส่งมาจากแท็บร้านไม่ได้";});

@@ -1,23 +1,15 @@
-import {shopPrices} from "./shop-prices.js";
-"use strict";
+import {shopEntries} from "./shop-prices.js";
+import {readShopRows} from "./read-shop.js";
 
 chrome.action.onClicked.addListener(async tab => {
   const url = chrome.runtime.getURL("app.html");
   const contexts = await chrome.runtime.getContexts({contextTypes:["TAB"],windowIds:[tab.windowId]});
   const pages = contexts.filter(page=>page.documentUrl?.split("#")[0]===url);
   if (/^https:\/\/webpay\.(xd\.com|starforce\.tw)\/heartopia\/?(?:[?#]|$)/.test(tab.url || "")) {
-    // Only the product names and displayed prices are needed for comparison.
     let rows = [];
     let documentId;
     try {
-      const [entry] = await chrome.scripting.executeScript({target:{tabId:tab.id},func:()=>{
-        return [...document.querySelectorAll(".product-card")].filter(card =>
-          card.getClientRects().length && getComputedStyle(card).visibility === "visible" &&
-          !card.closest('[disabled],[aria-disabled="true"],.disabled,.sold-out') &&
-          !/(?:限購|สต็อก|stock|max)\s*[:：]?\s*0\b/i.test(card.querySelector(".product-limit")?.innerText || "")
-        ).map(card=>[card.querySelector(".product-name")?.innerText.trim(),card.querySelector(".product-price")?.innerText.trim()])
-          .filter(([name,price])=>name && price);
-      }});
+      const [entry] = await chrome.scripting.executeScript({target:{tabId:tab.id},world:"MAIN",func:readShopRows});
       rows=entry?.result || [];
       documentId=entry?.documentId;
     } catch { /* The comparison page reports an unreadable shop. */ }
@@ -32,15 +24,72 @@ chrome.action.onClicked.addListener(async tab => {
   else await chrome.tabs.create({windowId: tab.windowId, url});
 });
 
-chrome.runtime.onMessage.addListener((msg,sender,reply)=>{
-  if (msg?.type!=="shop-prices" || sender.frameId!==0 ||
-      !/^https:\/\/webpay\.(xd\.com|starforce\.tw)\/heartopia\/?(?:[?#]|$)/.test(sender.url || "")) return;
-  const origin=new URL(sender.url).origin, time=Date.now(), updates={};
-  if (origin !== "https://webpay.xd.com") return;
-  for (const [currency,prices] of shopPrices({origin,rows:msg.rows})) {
-    for (const [packId,amount] of Object.entries(prices))
-      updates["xd.price."+currency+"."+packId]={currency,packId,amount,time,origin};
+
+const shopUrl="https://webpay.xd.com/heartopia";
+const shopPage=/^https:\/\/webpay\.xd\.com\/heartopia\/?(?:[?#]|$)/;
+const snapshots=new Map();
+const pending=new Map();
+chrome.tabs.onRemoved.addListener(id=>snapshots.delete(id));
+
+async function scan(tabId,documentId) {
+  const target={tabId,...(documentId?{documentIds:[documentId]}:{})};
+  const [entry]=await chrome.scripting.executeScript({target,world:"MAIN",func:readShopRows,args:[true]});
+  if (!entry || !Array.isArray(entry.result)) return 0;
+  const signature=JSON.stringify(entry.result), prev=snapshots.get(tabId);
+  if (prev?.documentId===entry.documentId && prev.signature===signature) return prev.count;
+  const origin="https://webpay.xd.com", time=Date.now(), updates={};
+  for (const row of shopEntries({origin,rows:entry.result}))
+    updates["xd.price."+row.currency+"."+row.packId]={...row,time,origin};
+  const count=Object.keys(updates).length;
+  if (count) await chrome.storage.local.set(updates);
+  snapshots.set(tabId,{documentId:entry.documentId,signature,count});
+  return count;
+}
+function queueScan(tabId,documentId) {
+  const previous=pending.get(tabId) || Promise.resolve();
+  const next=previous.catch(()=>{}).then(()=>scan(tabId,documentId));
+  pending.set(tabId,next);
+  const clear=()=>{if(pending.get(tabId)===next) pending.delete(tabId);};
+  next.then(clear,clear);
+  return next;
+}
+async function shopTabs() {
+  return (await chrome.tabs.query({url:shopUrl+"*"})).filter(tab=>shopPage.test(tab.url || tab.pendingUrl));
+}
+async function syncCatalog() {
+  const tabs=await shopTabs();
+  if (!tabs.length) {
+    await chrome.tabs.create({url:shopUrl+"?lang=th_TH",active:false});
+    return {opened:true,count:0};
   }
-  chrome.storage.local.set(updates).then(()=>reply(true),()=>reply(false));
+  const counts=await Promise.all(tabs.map(async tab=>{
+    try {
+      await chrome.scripting.executeScript({target:{tabId:tab.id},files:["observe-shop.js"]});
+      return await queueScan(tab.id);
+    } catch {return 0;}
+  }));
+  return {count:counts.reduce((a,b)=>a+b,0)};
+}
+async function focusShop() {
+  if (syncing) await syncing;
+  const [tab]=await shopTabs();
+  if (tab) {
+    await chrome.tabs.update(tab.id,{active:true});
+    await chrome.windows.update(tab.windowId,{focused:true});
+  } else await chrome.tabs.create({url:shopUrl+"?lang=th_TH"});
+  return true;
+}
+let syncing;
+chrome.runtime.onMessage.addListener((msg,sender,reply)=>{
+  let task;
+  if (msg?.type==="read-xd-catalog" && sender.frameId===0 && shopPage.test(sender.url || "")) {
+    task=queueScan(sender.tab.id,sender.documentId);
+  } else if (msg?.type==="sync-xd-catalog" && sender.url?.split("#")[0]===chrome.runtime.getURL("app.html")) {
+    syncing ??= syncCatalog().finally(()=>{syncing=null;});
+    task=syncing;
+  } else if (msg?.type==="focus-xd-shop" && sender.url?.split("#")[0]===chrome.runtime.getURL("app.html")) {
+    task=focusShop();
+  } else return;
+  task.then(reply,()=>reply({error:true}));
   return true;
 });

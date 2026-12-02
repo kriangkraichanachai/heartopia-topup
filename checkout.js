@@ -23,7 +23,14 @@ export function inspectCheckout(input) {
   const cards = [...document.querySelectorAll(".product-card.active")].filter(visible);
   if (cards.length !== 1 || cards[0].closest('[disabled],[aria-disabled=true],.disabled,.sold-out')) return {error:"pack"};
   const product = text(cards[0].querySelector(".product-name"));
-  if (!input.names.some(label=>norm(label)===norm(product))) return {error:"pack"};
+  if (input.sku) {
+    let sku;
+    for (let el=cards[0]; el; el=el.parentElement) {
+      const list=el.__vue__?._setupProxy;
+      if (Array.isArray(list?.paginatedProducts)) {sku=list.selectedSkuCode;break;}
+    }
+    if (String(sku || "")!==input.sku) return {error:"pack"};
+  } else if (!input.names.some(label=>norm(label)===norm(product))) return {error:"pack"};
   const qty = document.querySelector(".order-quantity__input");
   if (!visible(qty) || qty.value !== "1") return {error:"quantity"};
   const channels = [...document.querySelectorAll(".channel.checked")].filter(visible);
@@ -137,10 +144,13 @@ export function checkoutPanel() {
     busy=true; controls();
     try {
       const names=[pack.name];
-      if (pack.category==="เพชรหัวใจ") names.push(pack.id+" Heart Diamond",pack.id+" Heart Diamonds",pack.id+" 心鑽");
-      else names.push("GAMG "+(pack.id==="junior"?"Junior":"Formal")+" Membership");
+      const id=pack.legacyId || pack.id;
+      if (pack.category==="เพชรหัวใจ") names.push(id+" Heart Diamond",id+" Heart Diamonds",id+" 心鑽");
+      else if (id==="junior" || id==="formal") names.push("GAMG "+(id==="junior"?"Junior":"Formal")+" Membership");
+      const sku=source.hasSkus ? pack.sku : undefined;
+      if (pack.sku && !sku && (!pack.legacyId || pack.requiresSku)) {reset();status(errors.pack);return;}
       const [entry]=await chrome.scripting.executeScript({target:{tabId:source.tabId,documentIds:[source.documentId]},
-        func:inspectCheckout,args:[{origin:source.origin,names,currency:source.currency,recipientServer:serverChoice.value,expected:submit?quote:null}]});
+        world:sku?"MAIN":"ISOLATED",func:inspectCheckout,args:[{origin:source.origin,names,sku,currency:source.currency,recipientServer:serverChoice.value,expected:submit?quote:null}]});
       if (generation!==revision) return;
       const result=entry?.result;
       if (!result || result.error) {
@@ -222,7 +232,8 @@ export function checkoutPanel() {
     },
     connect(draft,market,rates){
       if (!Number.isInteger(draft.tabId) || !draft.documentId) return;
-      source={tabId:draft.tabId,documentId:draft.documentId,origin:draft.origin,currency:market.currency,country:market.country};
+      source={tabId:draft.tabId,documentId:draft.documentId,origin:draft.origin,currency:market.currency,country:market.country,
+        hasSkus:draft.origin==="https://webpay.xd.com" && draft.rows.some(row=>row[2])};
       factor=rates[source.currency];sent=false;
       el("pay-market").textContent=market.country+" ("+market.currency+")";el("go-shop").textContent="กลับไปแท็บร้าน ↗";reset();
     }

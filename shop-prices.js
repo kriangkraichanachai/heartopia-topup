@@ -23,21 +23,31 @@ export function parseShopAmount(raw, currency) {
   }
   return null;
 }
+export function* shopEntries(draft) {
+  for (const [name,raw,sku] of draft.rows) {
+    if (typeof name!=="string" || !name.trim() || name.length>240 || typeof raw!=="string") continue;
+    const title=name.trim().replace(/\s*\+\s*/g,"+");
+    const known=packs.find(p=>title===p.name) || packs.find(p=>p.id===(
+      title.match(/^(\d+(?:\+\d+)?)\s*(?:Heart Diamonds?|心鑽|เพชรหัวใจ)$/i)?.[1] ||
+      title.match(/^GAMG (Junior|Formal) Membership$/i)?.[1].toLowerCase()));
+    const hasSku=draft.origin==="https://webpay.xd.com" && typeof sku==="string" && sku.length>0 && sku.length<=180;
+    if (!known && !hasSku) continue;
+    for (const currency of currencies) {
+      if (draft.origin==="https://webpay.starforce.tw" && currency!=="TWD") continue;
+      const amount=parseShopAmount(raw,currency);
+      if (amount!==null) {
+        yield {currency,amount,packId:hasSku?"xd:"+sku:known.id,
+          ...(hasSku?{name:title,legacyId:known?.id || ""}:{})};
+        break;
+      }
+    }
+  }
+}
 export function shopPrices(draft) {
   const candidates=new Map();
-  for (const currency of currencies) {
-    if (draft.origin==="https://webpay.starforce.tw" && currency!=="TWD") continue;
-    const prices={};
-    for (const [name,raw] of draft.rows) {
-      const title=name.trim().replace(/\s*\+\s*/g,"+");
-      const pack=packs.find(p=>title===p.name) || packs.find(p=>p.id===(
-        title.match(/^(\d+(?:\+\d+)?)\s*(?:Heart Diamonds?|心鑽|เพชรหัวใจ)$/i)?.[1] ||
-        title.match(/^GAMG (Junior|Formal) Membership$/i)?.[1].toLowerCase()));
-      if (!pack) continue;
-      const amount=parseShopAmount(raw,currency);
-      if (amount !== null) prices[pack.id]=amount;
-    }
-    if (Object.keys(prices).length) candidates.set(currency,prices);
+  for (const {currency,amount,packId} of shopEntries(draft)) {
+    if (!candidates.has(currency)) candidates.set(currency,{});
+    candidates.get(currency)[packId]=amount;
   }
   return candidates;
 }
