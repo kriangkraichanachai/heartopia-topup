@@ -1,3 +1,4 @@
+import {shopPrices} from "./shop-prices.js";
 "use strict";
 
 chrome.action.onClicked.addListener(async tab => {
@@ -29,4 +30,16 @@ chrome.action.onClicked.addListener(async tab => {
   const [existing] = pages;
   if (existing) await chrome.tabs.update(existing.tabId, {active: true});
   else await chrome.tabs.create({windowId: tab.windowId, url});
+});
+
+chrome.runtime.onMessage.addListener((msg,sender,reply)=>{
+  if (msg?.type!=="shop-prices" || sender.frameId!==0 ||
+      !/^https:\/\/webpay\.(xd\.com|starforce\.tw)\/heartopia\/?(?:[?#]|$)/.test(sender.url || "")) return;
+  const origin=new URL(sender.url).origin, time=Date.now(), updates={};
+  for (const [currency,prices] of shopPrices({origin,rows:msg.rows})) {
+    for (const [packId,amount] of Object.entries(prices))
+      updates["xd.price."+currency+"."+packId]={currency,packId,amount,time,origin};
+  }
+  chrome.storage.local.set(updates).then(()=>reply(true),()=>reply(false));
+  return true;
 });

@@ -52,6 +52,14 @@ test("60 diamonds: compares references, binds MyCard to the shop and rechecks be
   const extensionId = new URL(worker.url()).host;
   const shop = await context.newPage();
   await shop.goto(origin + "/heartopia");
+  await worker.evaluate(async () => {
+    for(let i=0;i<100;i++){
+      const rows=await chrome.storage.local.get(null);
+      if(rows["xd.price.TWD.60"]?.amount===33 && rows["xd.price.JPY.20"]?.amount===100 && !rows["xd.price.USD.60"]) return;
+      await new Promise(resolve=>setTimeout(resolve,50));
+    }
+    throw Error("Expected automatic shop prices before clicking the extension");
+  });
   const browserCdp = await context.browser().newBrowserCDPSession();
   const {targetInfos} = await browserCdp.send("Target.getTargets", {filter:[{type:"tab"}]});
   const shopTab = targetInfos.find(tab => tab.url === shop.url());
@@ -61,12 +69,11 @@ test("60 diamonds: compares references, binds MyCard to the shop and rechecks be
   const panel = await nextPage;
   await panel.locator('#import-market option[value="game-tw"]').waitFor({state:"attached"});
   assert.equal(await panel.locator('#import-market option[value="game-usd"], #import-market option[value="game-us"]').count(), 0);
-  assert.equal(await panel.locator('#import-market option[value="game-jpy"]').count(), 1);
+  assert.equal(await panel.locator('#import-market option[value="game-jp"]').count(), 1);
   for (const code of ["jp","th","tw","ph","my","kr","id","pk"]) {
     assert.equal(await panel.locator(`#import-market option[value="game-${code}"]`).count(), 1);
   }
   await panel.locator("#import-market").selectOption("game-tw");
-  await panel.locator("#save-import").click();
   await panel.locator("#lookup-uid").fill("test-60");
   await panel.locator("#lookup-aid").fill("12345");
   await panel.locator("#catalog-packs button").filter({has:panel.getByText("60", {exact:true})}).click();
@@ -85,6 +92,9 @@ test("60 diamonds: compares references, binds MyCard to the shop and rechecks be
   assert.match(await panel.locator("#pay-source").innerText(), /1 ช่องทาง/);
   const importedRow = panel.locator("#ranking li").filter({hasText:"ไต้หวัน · ร้านเกม"});
   assert.match(await importedRow.innerText(), /33 TWD/);
+  await shop.locator(".active .product-price").evaluate(el => {el.textContent="NT$32";});
+  await importedRow.getByText(/32 TWD/).waitFor();
+  assert.equal(await panel.locator("#pay-total").innerText(), "35.00 TWD");
   await panel.locator("#pay-confirm").check();
   await shop.locator(".channel .price").evaluate(el => { el.textContent = "NT$38"; });
   await panel.locator("#pay-open").click();
