@@ -48,7 +48,7 @@
       <p class="muted">เพิ่มราคาจากร้านเกมได้โดยเปิดแพ็กใน <a href="https://webpay.xd.com/heartopia" target="_blank" rel="noopener">ร้าน XD</a> แล้วกดไอคอนส่วนขยายบนแท็บร้าน</p>
     </section>
     <section id="checkout-box" aria-labelledby="checkout-title">
-      <h2 id="checkout-title" tabindex="-1">ยืนยันรายการ</h2>
+      <h2 id="checkout-title" tabindex="-1">ยอดชำระจากร้านทางการ</h2>
       <dl><dt>แพ็กที่เลือก</dt><dd id="pay-pack" aria-live="polite"></dd>
         <dt>เซิร์ฟเวอร์ผู้รับ</dt><dd id="pay-server">—</dd>
         <dt>UID ตัวละคร</dt><dd id="pay-uid">—</dd>
@@ -56,18 +56,18 @@
         <dt>ตัวละครที่เลือกในร้าน</dt><dd id="pay-player">รอข้อมูลจากร้าน</dd>
         <dt>ประเทศที่เลือก</dt><dd id="pay-market">—</dd>
         <dt>ช่องทาง</dt><dd id="pay-channel">—</dd></dl>
-      <div class="charge"><small>ยอดที่ร้านเรียกเก็บ</small><strong id="pay-total">—</strong><span id="pay-baht"></span></div>
+      <div class="charge"><small>ยอดช่องทางที่เลือกในร้าน · จำนวน 1 แพ็ก</small><strong id="pay-total">—</strong><span id="pay-baht"></span><small id="pay-source">ยังไม่ได้อ่านยอดจากร้าน</small></div>
       <p id="pay-status" role="status"></p>
       <div class="pay-tools"><a id="go-shop" href="https://webpay.xd.com/heartopia" target="_blank" rel="noopener">เปิดร้าน Heartopia ↗</a>
         <button type="button" id="read-charge" disabled>อ่านยอดจากร้าน</button></div>
       <label class="pay-check"><input type="checkbox" id="pay-confirm" disabled> ตรวจแล้วว่าตัวละครในร้านตรงกับผู้รับที่กรอก และแพ็กกับยอดถูกต้อง</label>
       <button type="button" id="pay-open" disabled>ยืนยันและไปหน้าชำระของร้าน</button>
     </section>
-    <aside id="orderBox" class="panel order"><h2>เปรียบเทียบราคาแพ็กที่เลือก</h2>
+    <aside id="orderBox" class="panel order"><h2>เปรียบเทียบราคาอ้างอิง</h2>
       <div id="catalog-summary" aria-live="polite"></div>
       <p id="winner" aria-live="polite"></p>
       <ol id="ranking" aria-label="ราคาแพ็กเดียวกัน เรียงจากถูกไปแพง"></ol>
-      <p class="muted">ราคาต่อ 1 แพ็กก่อนค่าธรรมเนียมหรือส่วนลดเฉพาะบัญชี ตรวจยอดสุดท้ายกับร้าน</p>
+      <p class="muted">ราคาต่อ 1 แพ็ก ยอดจริงอาจต่างตามค่าธรรมเนียมและส่วนลดของบัญชี</p>
       <p class="muted" id="rate-note"></p>
       <a href="https://www.exchangerate-api.com" target="_blank" rel="noopener">อัตราแลกเปลี่ยนจาก ExchangeRate-API</a>
     </aside>

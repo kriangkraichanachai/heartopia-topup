@@ -95,6 +95,7 @@ export function checkoutPanel() {
     el("pay-confirm").checked=false;
     el("pay-player").textContent="รอข้อมูลจากร้าน";
     el("pay-channel").textContent=el("pay-total").textContent="—";
+    el("pay-source").textContent="ยังไม่ได้อ่านยอดจากร้าน";
     el("pay-baht").textContent="";
     status(!source ? "เลือกตัวละคร แพ็ก และช่องทางในร้าน Heartopia แล้วกดไอคอนส่วนขยายบนแท็บร้านเพื่อนำเข้าราคา"
       : sent ? errors.started : "เลือกแพ็กและช่องทางในแท็บร้าน แล้วกดอ่านยอดจากร้าน");
@@ -125,6 +126,9 @@ export function checkoutPanel() {
       el("pay-player").textContent=[quote.name,quote.server,quote.account && "ID บัญชี "+quote.account].filter(Boolean).join(" · ");
       el("pay-channel").textContent=quote.channel;
       el("pay-total").textContent=quote.amount.toLocaleString("th-TH",{minimumFractionDigits:2})+" "+quote.currency;
+      el("pay-source").textContent="อ่านยอดได้ 1 ช่องทาง · "+new URL(source.origin).host+" · "+
+        new Date().toLocaleString("th-TH",{dateStyle:"medium",timeStyle:"short"})+
+        " · ค่าธรรมเนียมเพิ่มเติมให้ตรวจที่ผู้ให้บริการชำระเงิน";
       el("pay-baht").textContent=factor>0 ? "≈ "+(quote.amount/factor).toLocaleString("th-TH",{style:"currency",currency:"THB"}) : "";
       status(/^my\s*card$/i.test(quote.channel) ? "ร้านจะเปิดขั้นตอน MyCard ให้เลือกวิธีชำระที่มีในออเดอร์นี้" : "ยืนยันแล้วกลับไปดำเนินการที่ปุ่มของร้าน");
     } catch {

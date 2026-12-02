@@ -15,7 +15,7 @@ const joy = "https://www.joytify.com/";
 export const markets = [
   market("th-htp", "ไทย", "THB", "HTP", null, "เห็นในร้าน 1 ธ.ค. 2569",
     [15,35,169,369,699,1060,1760,3390,19,99]),
-  market("tw", "ไต้หวัน", "TWD", "คู่มือ MyCard", "https://app.mycard520.com.tw/heartopia/", "ราคาในคู่มือ",
+  market("tw", "ไต้หวัน", "TWD", "คู่มือ MyCard", "https://app.mycard520.com.tw/heartopia/", "ราคาในคู่มือ · ไม่ระบุเวลาอ่าน",
     [15,33,170,340,640,990,1640,3200,19,100]),
   market("th", "ไทย", "THB", "Joytify", joy+"th-th/heartopia", "ตารางร้าน 1 ธ.ค. 2569",
     [20.16,37.2,188.82,393.12,736.29,1120.27,1873.45,3599.69,20.99,120.62], "฿"),

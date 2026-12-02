@@ -2,7 +2,7 @@ import { markets, packs, readPrices } from "./markets.js";
 import { checkoutPanel } from "./checkout.js";
 
 const el = id => document.getElementById(id);
-const dateText = time => new Intl.DateTimeFormat("th-TH", {dateStyle:"medium"}).format(time);
+const dateText = time => new Intl.DateTimeFormat("th-TH", {dateStyle:"medium", timeStyle:"short"}).format(time);
 const baht = new Intl.NumberFormat("th-TH", {style:"currency", currency:"THB"});
 const formatLocal = value => value.toLocaleString("th-TH", {maximumFractionDigits:2});
 const sourceRates = {time:1796083351000, rates:{THB:1,TWD:0.97016,PHP:1.879286,MYR:0.121669,SGD:0.038079}};
@@ -50,8 +50,9 @@ function offers(pack) {
 function lowest(rows) {
   if (new Set(rows.map(r=>r.m.country)).size < 2) return null;
   const first = rows[0];
-  const countries = [...new Set(rows.filter(r=>r.cents===first.cents).map(r=>r.m.country))];
-  return { countries:countries.join(" / "), total:baht.format(first.cents/100) };
+  const sellers = rows.filter(row => row.cents === first.cents)
+    .map(({m}) => m.shop + " " + m.country);
+  return { sellers:sellers.join(" / "), total:baht.format(first.cents/100) };
 }
 function node(tag, className, text) {
   const element = document.createElement(tag);
@@ -90,7 +91,7 @@ function render() {
   }
   el("catalog-summary").textContent=selected.name;
   const rows=offers(selected), best=lowest(rows);
-  el("winner").textContent=best ? "ต่ำสุดตามราคาที่มี · "+best.countries+" ≈ "+best.total : "ยังมีราคาไม่พอสำหรับเทียบข้ามประเทศ";
+  el("winner").textContent=best ? "ราคาอ้างอิงต่ำสุด · "+best.sellers+" ≈ "+best.total : "ยังมีราคาไม่พอสำหรับเทียบข้ามประเทศ";
   el("mobile-summary").textContent="ดูราคาทุกร้านของ "+selected.name+" ↓";
   el("comparison-info").textContent = "แพ็กที่เลือกเทียบได้ "+new Set(rows.map(r=>r.m.country)).size+" ประเทศ · เรทกลาง "+dateText(fx.time);
   el("ranking").replaceChildren(...rows.map(({m,amount,cents,date})=>{
