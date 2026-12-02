@@ -16,6 +16,7 @@ const shopFixture = `<!doctype html><meta charset="utf-8">
   <div class="product-card"><span class="product-name">20 เพชรหัวใจ</span><span class="product-price">JPY 100</span></div>
   ${["KRW","THB","MYR","PHP","IDR","PKR"].map(code =>
     `<div class="product-card"><span class="product-name">20 Heart Diamonds</span><span class="product-price">${code} 100</span></div>`).join("")}
+  <div class="product-card"><span class="product-name">60 Heart Diamonds</span><span class="product-price">THB 50</span></div>
   <input class="order-quantity__input" value="1">
   <div class="channel checked"><span class="header-name">MyCard</span><span class="price">NT$35</span></div>
   <div class="home-submit"><input type="checkbox" checked>
@@ -77,7 +78,8 @@ test("60 diamonds: compares references, binds MyCard to the shop and rechecks be
   await panel.locator("#lookup-uid").fill("test-60");
   await panel.locator("#lookup-aid").fill("12345");
   await panel.locator("#catalog-packs button").filter({has:panel.getByText("60", {exact:true})}).click();
-  await panel.locator("#winner").getByText(/ราคาอ้างอิงต่ำสุด.*Joytify ฟิลิปปินส์/).waitFor();
+  await panel.locator("#winner").getByText(/ราคาต่ำสุดในตลาด XD ที่เทียบได้.*ไต้หวัน/).waitFor();
+  assert.doesNotMatch(await panel.locator("#ranking").innerText(), /Joytify|HTP|คู่มือ MyCard/);
   assert.equal(await panel.locator("#pay-open").isDisabled(), true);
 
   async function readCharge() { await panel.locator("#read-charge").click(); }
@@ -90,7 +92,7 @@ test("60 diamonds: compares references, binds MyCard to the shop and rechecks be
   await panel.getByRole("button", {name:/MyCard.*ไต้หวัน.*35.00 TWD/}).waitFor();
   assert.equal(await panel.locator("#pay-total").innerText(), "35.00 TWD");
   assert.match(await panel.locator("#pay-source").innerText(), /1 ช่องทาง/);
-  const importedRow = panel.locator("#ranking li").filter({hasText:"ไต้หวัน · ร้านเกม"});
+  const importedRow = panel.locator("#ranking li").filter({hasText:"ไต้หวัน · ร้าน XD"});
   assert.match(await importedRow.innerText(), /33 TWD/);
   await shop.locator(".active .product-price").evaluate(el => {el.textContent="NT$32";});
   await importedRow.getByText(/32 TWD/).waitFor();

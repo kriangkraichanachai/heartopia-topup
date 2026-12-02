@@ -1,5 +1,5 @@
 import {shopPrices} from "./shop-prices.js";
-import { markets, packs, readPrices } from "./markets.js";
+import { packs } from "./markets.js";
 import { checkoutPanel } from "./checkout.js";
 
 const el = id => document.getElementById(id);
@@ -16,38 +16,30 @@ function remember(key, value) {
 }
 function validRates(fx) {
   return validAmount(fx?.time) && fx.time <= Date.now()+300000 &&
-    fx.rates?.THB === 1 && markets.every(m => validAmount(fx.rates[m.currency]));
+    fx.rates?.THB === 1 && Object.keys(sourceRates.rates).every(currency => validAmount(fx.rates[currency]));
 }
 const savedFx = cached("fx");
 let fx = validRates(savedFx) && savedFx.time > sourceRates.time ? savedFx : sourceRates;
 const quotes = new Map();
-const shopMarkets = markets.filter(m=>m.id!=="th-htp").map(m=>({...m,id:"game-"+m.id,shop:"ร้านเกม",prices:{}}));
 const targetMarkets = [
   ["th","ไทย","THB"], ["jp","ญี่ปุ่น","JPY"], ["kr","เกาหลีใต้","KRW"],
   ["tw","ไต้หวัน","TWD"], ["my","มาเลเซีย","MYR"],
   ["ph","ฟิลิปปินส์","PHP"], ["id","อินโดนีเซีย","IDR"], ["pk","ปากีสถาน","PKR"]
 ];
-for (const [code,country,currency] of targetMarkets) {
-  if (!shopMarkets.some(m => m.country === country)) {
-    shopMarkets.push({id:"game-"+code,country,currency,shop:"ร้าน XD",prices:{}});
-  }
-}
+const shopMarkets = [...targetMarkets, ["sg","สิงคโปร์","SGD"]].map(([code,country,currency]) =>
+  ({id:"game-"+code, country, currency, shop:"ร้าน XD", prices:{}}));
 const existingCurrencies = new Set(shopMarkets.map(m => m.currency));
 for (const currency of Intl.supportedValuesOf("currency")) {
   if (currency === "USD" || existingCurrencies.has(currency)) continue;
   shopMarkets.push({id:"game-"+currency.toLowerCase(),country:"หน้าร้าน "+currency,currency,shop:"ร้าน XD",prices:{}});
 }
 for (const m of shopMarkets) {
-  const saved=[cached(m.id),cached("game-"+m.currency.toLowerCase())].filter(Boolean).sort((a,b)=>b.time-a.time)[0];
+  const saved=[cached(m.id),cached("game-"+m.currency.toLowerCase())].filter(entry=>entry?.origin==="https://webpay.xd.com").sort((a,b)=>b.time-a.time)[0];
   if (validAmount(saved?.time) && saved.time<=Date.now() && saved.prices &&
       ["https://webpay.xd.com","https://webpay.starforce.tw"].includes(saved.origin)) {
     m.url=saved.origin+"/heartopia";
     quotes.set(m.id,saved);
   }
-}
-for (const market of markets) {
-  const saved = market.prefix && cached(market.id);
-  if (validAmount(saved?.time) && saved.time <= Date.now() && packs.some(p => validAmount(saved.prices?.[p.id]))) quotes.set(market.id, saved);
 }
 let selected = packs.find(p=>p.id===sessionStorage.getItem("heartopia.pack")) || packs[0];
 let filter = "ทั้งหมด";
@@ -55,7 +47,7 @@ let showCountries = cached("showCountries") !== false;
 const cards = new Map();
 const checkout = checkoutPanel();
 function offers(pack) {
-  return [...markets,...shopMarkets].flatMap(m => {
+  return shopMarkets.flatMap(m => {
     const saved = quotes.get(m.id);
     const amount = (saved ? saved.prices : m.prices)[pack.id];
     if (!validAmount(amount) || !validAmount(fx.rates[m.currency])) return [];
@@ -107,8 +99,8 @@ function render() {
   }
   el("catalog-summary").textContent=selected.name;
   const rows=offers(selected), best=lowest(rows);
-  el("winner").textContent=best ? "ราคาอ้างอิงต่ำสุด · "+best.sellers+" ≈ "+best.total : "ยังมีราคาไม่พอสำหรับเทียบข้ามประเทศ";
-  el("mobile-summary").textContent="ดูราคาทุกร้านของ "+selected.name+" ↓";
+  el("winner").textContent=best ? "ราคาต่ำสุดในตลาด XD ที่เทียบได้ · "+best.sellers+" ≈ "+best.total : "ยังมีราคาไม่พอสำหรับเทียบข้ามประเทศ";
+  el("mobile-summary").textContent="ดูราคา XD ทุกตลาดของ "+selected.name+" ↓";
   el("comparison-info").textContent = "แพ็กที่เลือกเทียบได้ "+new Set(rows.map(r=>r.m.country)).size+" ตลาด · เรทกลาง "+dateText(fx.time);
   el("ranking").replaceChildren(...rows.map(({m,amount,cents,date})=>{
     const row=node("li");
@@ -120,7 +112,7 @@ function render() {
   const available = new Set(rows.map(row => row.m.country));
   const pending = targetMarkets.filter(([,country]) => !available.has(country)).map(([,country]) => country);
   el("target-status").textContent = "ราคาเทียบเป็นบาทได้สำหรับแพ็กนี้ "+(targetMarkets.length-pending.length)+"/"+targetMarkets.length+" ตลาดหลัก"+
-    (pending.length ? " · รอราคาหรือเรทของ "+pending.join(", ") : "");
+    (pending.length ? " · ยังขาดราคา XD หรือเรทของ "+pending.join(", ") : "");
   el("rate-note").textContent="เรทกลาง ณ "+dateText(fx.time);
 }
 for (const pack of packs) {
@@ -183,26 +175,19 @@ async function refreshPrices() {
   const button=el("refresh-prices");
   if(button.disabled) return;
   button.disabled=true;
-  el("refresh-status").textContent="กำลังอ่านตารางราคาและเรทใหม่…";
+  el("refresh-status").textContent="กำลังอ่านเรทกลางใหม่…";
   try {
-    const stores=markets.filter(m=>m.prefix);
-    const [fxResult,...results]=await Promise.allSettled([refreshFx(),...stores.map(async m=>{
-      const html=await (await get(m.url)).text();
-      const entry={prices:readPrices(html,m.prefix),time:Date.now()};
-      quotes.set(m.id,entry); remember(m.id,entry);
-    })]);
-    const failed=stores.filter((_,i)=>results[i].status==="rejected");
-    el("refresh-status").textContent=[
-      "อ่านตาราง Joytify ได้ "+(stores.length-failed.length)+"/"+stores.length+" ประเทศ",
-      failed.length ? "ใช้ราคาที่บันทึกไว้สำหรับ "+failed.map(m=>m.country).join(", ") : "",
-      fxResult.status==="rejected" ? "ใช้เรทที่บันทึกไว้" : "อัปเดตเรทแล้ว"
-    ].filter(Boolean).join(" · ");
-    render();
-  } finally {button.disabled=false;}
+    await refreshFx();
+    el("refresh-status").textContent="อัปเดตเรทกลางแล้ว";
+  } catch {
+    el("refresh-status").textContent="ใช้เรทกลางที่บันทึกไว้";
+  } finally {button.disabled=false;render();}
+
 }
 el("refresh-prices").onclick=refreshPrices;
 
 function applyShopPrice(row) {
+  if (row.origin !== "https://webpay.xd.com") return;
   const market=shopMarkets.find(m=>m.currency===row.currency);
   if (!market || !validAmount(row.amount)) return;
   const prev=quotes.get(market.id);
