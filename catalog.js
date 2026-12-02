@@ -34,11 +34,13 @@ for (const currency of Intl.supportedValuesOf("currency")) {
   shopMarkets.push({id:"game-"+currency.toLowerCase(),country:"หน้าร้าน "+currency,currency,shop:"ร้าน XD",prices:{}});
 }
 for (const m of shopMarkets) {
-  const saved=[cached(m.id),cached("game-"+m.currency.toLowerCase())].filter(entry=>entry?.origin==="https://webpay.xd.com").sort((a,b)=>b.time-a.time)[0];
-  if (validAmount(saved?.time) && saved.time<=Date.now() && saved.prices &&
-      ["https://webpay.xd.com","https://webpay.starforce.tw"].includes(saved.origin)) {
-    m.url=saved.origin+"/heartopia";
-    quotes.set(m.id,saved);
+  // Older releases stored named markets and currency-only imports separately.
+  for (const key of new Set([m.id,"game-"+m.currency.toLowerCase()])) {
+    const saved=cached(key);
+    if (saved?.origin!=="https://webpay.xd.com" || !validAmount(saved.time) || saved.time>Date.now()) continue;
+    for (const [packId,amount] of Object.entries(saved.prices || {})) {
+      applyShopPrice({currency:m.currency,packId,amount,time:saved.times?.[packId] ?? saved.time,origin:saved.origin});
+    }
   }
 }
 let selected = packs.find(p=>p.id===sessionStorage.getItem("heartopia.pack")) || packs[0];
@@ -110,9 +112,21 @@ function render() {
     return row;
   }));
   const available = new Set(rows.map(row => row.m.country));
-  const pending = targetMarkets.filter(([,country]) => !available.has(country)).map(([,country]) => country);
-  el("target-status").textContent = "ราคาเทียบเป็นบาทได้สำหรับแพ็กนี้ "+(targetMarkets.length-pending.length)+"/"+targetMarkets.length+" ตลาดหลัก"+
-    (pending.length ? " · ยังขาดราคา XD หรือเรทของ "+pending.join(", ") : "");
+  const missingPack=[], missingRate=[], unseen=[];
+  for (const [code,country,currency] of targetMarkets) {
+    if (available.has(country)) continue;
+    const saved=quotes.get("game-"+code);
+    if (validAmount(saved?.prices[selected.id])) missingRate.push(country+" ("+currency+")");
+    else if (saved) missingPack.push(country);
+    else unseen.push(country);
+  }
+  const count=targetMarkets.length-missingPack.length-missingRate.length-unseen.length;
+  el("target-status").textContent=[
+    "ราคาเทียบเป็นบาทได้สำหรับแพ็กนี้ "+count+"/"+targetMarkets.length+" ตลาดหลัก",
+    missingRate.length && "มีราคาแพ็กแล้ว รอเรท "+missingRate.join(", "),
+    missingPack.length && "มีราคาแพ็กอื่นแล้ว ยังขาดราคาของแพ็กนี้ใน "+missingPack.join(", "),
+    unseen.length && "ยังไม่มีราคา XD ที่บันทึกไว้สำหรับ "+unseen.join(", ")
+  ].filter(Boolean).join(" · ");
   el("rate-note").textContent="เรทกลาง ณ "+dateText(fx.time);
 }
 for (const pack of packs) {

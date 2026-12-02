@@ -17,6 +17,7 @@ const shopFixture = `<!doctype html><meta charset="utf-8">
   ${["KRW","THB","MYR","PHP","IDR","PKR"].map(code =>
     `<div class="product-card"><span class="product-name">20 Heart Diamonds</span><span class="product-price">${code} 100</span></div>`).join("")}
   <div class="product-card"><span class="product-name">60 Heart Diamonds</span><span class="product-price">THB 50</span></div>
+  <div class="product-card"><span class="product-name">สมาชิกทางการลูกโอ๊กทองคำ</span><span class="product-price">₩4,400</span></div>
   <input class="order-quantity__input" value="1">
   <div class="channel checked"><span class="header-name">MyCard</span><span class="price">NT$35</span></div>
   <div class="home-submit"><input type="checkbox" checked>
@@ -56,7 +57,7 @@ test("60 diamonds: compares references, binds MyCard to the shop and rechecks be
   await worker.evaluate(async () => {
     for(let i=0;i<100;i++){
       const rows=await chrome.storage.local.get(null);
-      if(rows["xd.price.TWD.60"]?.amount===33 && rows["xd.price.JPY.20"]?.amount===100 && !rows["xd.price.USD.60"]) return;
+      if(rows["xd.price.KRW.formal"]?.amount===4400 && rows["xd.price.TWD.60"]?.amount===33 && rows["xd.price.JPY.20"]?.amount===100 && !rows["xd.price.USD.60"]) return;
       await new Promise(resolve=>setTimeout(resolve,50));
     }
     throw Error("Expected automatic shop prices before clicking the extension");
@@ -75,6 +76,8 @@ test("60 diamonds: compares references, binds MyCard to the shop and rechecks be
     assert.equal(await panel.locator(`#import-market option[value="game-${code}"]`).count(), 1);
   }
   await panel.locator("#import-market").selectOption("game-tw");
+  await panel.locator("#catalog-packs button").filter({hasText:"สมาชิกทางการลูกโอ๊กทองคำ"}).click();
+  await panel.locator("#target-status").getByText(/มีราคาแพ็กแล้ว รอเรท เกาหลีใต้/).waitFor();
   await panel.locator("#lookup-uid").fill("test-60");
   await panel.locator("#lookup-aid").fill("12345");
   await panel.locator("#catalog-packs button").filter({has:panel.getByText("60", {exact:true})}).click();
