@@ -1,0 +1,194 @@
+import { checkRecipient, lookupMessages } from "./lookup.js";
+
+// Serialized by chrome.scripting. Read only the choices and amounts visible on the merchant page.
+export function inspectCheckout(input) {
+  if (!["https://webpay.xd.com","https://webpay.starforce.tw"].includes(location.origin) ||
+      location.origin !== input.origin || !/^\/heartopia\/?$/.test(location.pathname)) return {error:"page"};
+  const visible = element => !!element?.getClientRects().length && getComputedStyle(element).visibility === "visible";
+  const text = element => visible(element) ? element.innerText.trim() : "";
+  function choice(pattern) {
+    const field = [...document.querySelectorAll(".ant-form-item")].find(el =>
+      pattern.test(text(el.querySelector("label")).replace(/[：:]$/,"").trim()));
+    const control = field?.querySelector('[role="combobox"],select');
+    if (!visible(control)) return "";
+    return control.tagName === "SELECT" ? control.selectedOptions[0]?.text.trim() :
+      text(control.querySelector(".ant-select-selection-selected-value")) || text(control);
+  }
+  const name = choice(/^(ชื่อตัวละคร|角色名稱|角色名|character name|character)$/i);
+  const server = choice(/^(เซิร์ฟเวอร์เกม|遊戲伺服器|伺服器|game server|server)$/i);
+  if (!name || !server) return {error:"player"};
+  const norm = s => s.replace(/\s+/g,"").toLowerCase();
+  if (input.recipientServer && norm(server)!==norm(input.recipientServer)) return {error:"server"};
+  const cards = [...document.querySelectorAll(".product-card.active")].filter(visible);
+  if (cards.length !== 1 || cards[0].closest('[disabled],[aria-disabled=true],.disabled,.sold-out')) return {error:"pack"};
+  const product = text(cards[0].querySelector(".product-name"));
+  if (!input.names.some(label=>norm(label)===norm(product))) return {error:"pack"};
+  const qty = document.querySelector(".order-quantity__input");
+  if (!visible(qty) || qty.value !== "1") return {error:"quantity"};
+  const channels = [...document.querySelectorAll(".channel.checked")].filter(visible);
+  if (channels.length !== 1 || channels[0].closest('[disabled],[aria-disabled=true],.disabled')) return {error:"channel"};
+  const channel = text(channels[0].querySelector(".header-name"));
+  const myCard = /^my\s*card$/i.test(channel);
+  if (!myCard && !/^(credit(?:\s*\/\s*debit)? card|debit card|บัตรเครดิต(?:\s*\/\s*เดบิต)?|信用卡)$/i.test(channel)) return {error:"channel"};
+  const value = text(channels[0].querySelector(".price:not(del):not(s)"));
+  const aliases = {THB:["THB","฿"],TWD:["TWD","NTD","NT$"],MYR:["MYR","RM"],SGD:["SGD","S$"],PHP:["PHP","₱"]};
+  const token = aliases[input.currency]?.find(t=>value.startsWith(t) || value.endsWith(t));
+  const digits = token && value.replace(token,"").trim();
+  if (!digits || !/^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,2})?$/.test(digits)) return {error:"currency"};
+  const amount = Number(digits.replaceAll(",",""));
+  if (!Number.isFinite(amount) || amount<=0) return {error:"currency"};
+  const account = document.body.innerText.match(/^\s*ID\s*[:：]\s*(\d+)\s*$/im)?.[1] || "";
+  const quote = {name,server,account,product,quantity:1,channel,currency:input.currency,amount};
+  if (!input.expected) return {quote};
+  if (!Object.keys(quote).every(k=>quote[k]===input.expected[k])) return {error:"changed"};
+  const terms = document.querySelector(".home-submit input[type=checkbox]");
+  if (!terms?.checked) return {error:"terms"};
+  const submit = document.querySelector(".home-submit .btn-submit");
+  if (!visible(submit) || submit.closest('[disabled],[aria-disabled=true],.disabled') ||
+      !/^(ยืนยันการสั่งซื้อ|確認訂單|确认订单|confirm order)$/i.test(text(submit))) return {error:"review"};
+  submit.scrollIntoView({block:"center"});
+  // MyCard's documented next step is provider checkout. Other card flows stay under manual control.
+  if (!myCard) return {manual:true};
+  if (document.documentElement.dataset.heartopiaOrderStarted) return {error:"started"};
+  document.documentElement.dataset.heartopiaOrderStarted="1";
+  submit.click();
+  return {started:true};
+}
+
+const errors = {
+  page:"แท็บร้านเปลี่ยนแล้ว เปิดส่วนขยายจากแท็บร้านอีกครั้ง",
+  player:"เลือกตัวละครและเซิร์ฟเวอร์ในร้านก่อน",
+  server:"เซิร์ฟเวอร์ผู้รับกับเซิร์ฟเวอร์ในร้านต่างกัน ตรวจชื่อทั้งสองแห่งก่อนอ่านยอดอีกครั้ง",
+  pack:"เลือกแพ็กเดียวกับที่แสดงในกล่องนี้บนหน้าร้าน แล้วอ่านยอดอีกครั้ง",
+  quantity:"ตั้งจำนวนเป็น 1 แพ็กบนหน้าร้าน แล้วอ่านยอดอีกครั้ง",
+  channel:"เลือก MyCard หรือช่องทางบัตรที่ร้านแสดง แล้วอ่านยอดอีกครั้ง",
+  currency:"สกุลเงินของช่องทางที่เลือกไม่ตรงกับประเทศที่นำเข้า ตรวจรายการในร้านอีกครั้ง",
+  changed:"ข้อมูลผู้รับ แพ็ก หรือยอดเปลี่ยนไป กรุณาอ่านยอดและยืนยันใหม่",
+  terms:"อ่านและยืนยันเงื่อนไขบนหน้าร้านก่อน แล้วตรวจยอดอีกครั้ง",
+  review:"เปิดแท็บร้านเพื่อตรวจขั้นตอนยืนยันที่ร้านแสดง",
+  started:"ส่งคำสั่งให้ร้านแล้ว กลับไปตรวจสถานะออเดอร์ในแท็บร้าน",
+};
+export function checkoutPanel() {
+  const el=id=>document.getElementById(id);
+  let source, pack, factor, quote, busy=false, sent=false, revision=0;
+  const uid=el("lookup-uid"), aid=el("lookup-aid");
+  const serverChoice=el("lookup-server"), feedback=el("lookup-status");
+  const checkButton=el("check-character");
+  let recipientRevision=0;
+  const savedServer=sessionStorage.getItem("heartopia.server");
+  if (savedServer!==null) {
+    const normalize=value=>value.replace(/\s+/g,"").toLowerCase();
+    const match=Array.from(serverChoice.options).find(option=>normalize(option.value)===normalize(savedServer));
+    serverChoice.value=match?.value || "";
+  }
+  uid.value=sessionStorage.getItem("heartopia.uid") || "";
+  aid.value=sessionStorage.getItem("heartopia.aid") || "";
+  const recipientReady=()=>Boolean(serverChoice.value && uid.value.trim()) && /^[0-9]+$/.test(aid.value);
+  const status=text=>{el("pay-status").textContent=text;};
+  function controls() {
+    el("read-charge").disabled=!source || busy || sent;
+    el("pay-confirm").disabled=!recipientReady() || !quote || busy || sent;
+    el("pay-open").disabled=el("pay-confirm").disabled || !el("pay-confirm").checked;
+  }
+  function reset() {
+    revision++; quote=null;
+    el("pay-confirm").checked=false;
+    el("pay-player").textContent="รอข้อมูลจากร้าน";
+    el("pay-channel").textContent=el("pay-total").textContent="—";
+    el("pay-baht").textContent="";
+    status(!source ? "เลือกตัวละคร แพ็ก และช่องทางในร้าน Heartopia แล้วกดไอคอนส่วนขยายบนแท็บร้านเพื่อนำเข้าราคา"
+      : sent ? errors.started : "เลือกแพ็กและช่องทางในแท็บร้าน แล้วกดอ่านยอดจากร้าน");
+    controls();
+  }
+  async function run(submit=false) {
+    if (!source || busy || sent || (submit && (!recipientReady() || !quote || !el("pay-confirm").checked))) return;
+    const generation=revision;
+    busy=true; controls();
+    try {
+      const names=[pack.name];
+      if (pack.category==="เพชรหัวใจ") names.push(pack.id+" Heart Diamond",pack.id+" Heart Diamonds",pack.id+" 心鑽");
+      else names.push("GAMG "+(pack.id==="junior"?"Junior":"Formal")+" Membership");
+      if (submit) await chrome.tabs.update(source.tabId,{active:true});
+      if (generation!==revision) return;
+      const [entry]=await chrome.scripting.executeScript({target:{tabId:source.tabId,documentIds:[source.documentId]},
+        func:inspectCheckout,args:[{origin:source.origin,names,currency:source.currency,recipientServer:serverChoice.value,expected:submit?quote:null}]});
+      if (generation!==revision) return;
+      const result=entry?.result;
+      if (!result || result.error) {reset();status(errors[result?.error] || errors.page);return;}
+      if (submit) {
+        sent=Boolean(result.started);
+        reset();
+        status(result.manual ? "กลับไปยังปุ่มยืนยันของร้านแล้ว ตรวจยอดและดำเนินการบนแท็บร้าน" : errors.started);
+        return;
+      }
+      quote=result.quote; el("pay-confirm").checked=false;
+      el("pay-player").textContent=[quote.name,quote.server,quote.account && "ID บัญชี "+quote.account].filter(Boolean).join(" · ");
+      el("pay-channel").textContent=quote.channel;
+      el("pay-total").textContent=quote.amount.toLocaleString("th-TH",{minimumFractionDigits:2})+" "+quote.currency;
+      el("pay-baht").textContent=factor>0 ? "≈ "+(quote.amount/factor).toLocaleString("th-TH",{style:"currency",currency:"THB"}) : "";
+      status(/^my\s*card$/i.test(quote.channel) ? "ร้านจะเปิดขั้นตอน MyCard ให้เลือกวิธีชำระที่มีในออเดอร์นี้" : "ยืนยันแล้วกลับไปดำเนินการที่ปุ่มของร้าน");
+    } catch {
+      if (generation===revision) {if (submit) sent=true;reset();status(submit?"ยังยืนยันผลไม่ได้ ตรวจสถานะในแท็บร้านก่อนทำรายการใหม่":errors.page);}
+    } finally {busy=false;controls();}
+  }
+  function updateRecipient() {
+    recipientRevision++;
+    sessionStorage.setItem("heartopia.server",serverChoice.value);
+    el("pay-server").textContent=serverChoice.value || "—";
+    sessionStorage.setItem("heartopia.uid",uid.value);
+    sessionStorage.setItem("heartopia.aid",aid.value);
+    el("pay-uid").textContent=uid.value.trim() || "—";
+    el("pay-aid").textContent=aid.value || "—";
+    const invalidAid=aid.validity.patternMismatch;
+    aid.setAttribute("aria-invalid",String(invalidAid));
+    feedback.dataset.state=invalidAid ? "error" : "";
+    feedback.textContent=invalidAid ? "กรอก AID เป็นตัวเลข 0–9 เท่านั้น" : "";
+    reset();
+  }
+  uid.addEventListener("input",updateRecipient);
+  aid.addEventListener("input",updateRecipient);
+  serverChoice.addEventListener("change",updateRecipient);
+  el("character-form").addEventListener("submit",async event=>{
+    event.preventDefault();
+    if (checkButton.disabled) return;
+    const missing=!serverChoice.value ? serverChoice : !uid.value.trim() ? uid : !recipientReady() ? aid : null;
+    if (missing) {
+      feedback.dataset.state="error";
+      feedback.textContent=missing===serverChoice ? "เลือกเซิร์ฟเวอร์ของตัวละคร" :
+        missing===uid ? "กรอก UID ของตัวละคร" : "กรอก AID เป็นตัวเลข 0–9";
+      missing.focus();
+      return;
+    }
+    const currentRevision=recipientRevision;
+    checkButton.disabled=true;
+    feedback.dataset.state="pending";
+    feedback.textContent="กำลังตรวจข้อมูลกับ HTP…";
+    try {
+      const result=await checkRecipient({uid:uid.value.trim(),aid:aid.value,server:serverChoice.value});
+      if (currentRevision!==recipientRevision) return;
+      const named=result.status==="verified" && result.recipient?.name;
+      feedback.dataset.state=named || result.status==="found" ? "ok" : "error";
+      feedback.textContent=named ? "HTP ยืนยันตัวละคร "+result.recipient.name+" · "+result.recipient.server
+        : lookupMessages[result.status] || lookupMessages.unconfirmed;
+    } catch {
+      if (currentRevision===recipientRevision) {
+        feedback.dataset.state="error";
+        feedback.textContent=lookupMessages.unconfirmed;
+      }
+    } finally { checkButton.disabled=false; }
+  });
+  updateRecipient();
+  el("read-charge").onclick=()=>run();
+  el("pay-confirm").onchange=controls;
+  el("pay-open").onclick=()=>run(true);
+  el("go-shop").onclick=event=>{if(source){event.preventDefault();chrome.tabs.update(source.tabId,{active:true}).catch(()=>status(errors.page));}};
+  return {
+    select(next,rates){factor=source && rates[source.currency]; if (next===pack) return;pack=next;el("pay-pack").textContent=pack.name;reset();},
+    connect(draft,market,rates){
+      if (!Number.isInteger(draft.tabId) || !draft.documentId) return;
+      source={tabId:draft.tabId,documentId:draft.documentId,origin:draft.origin,currency:market.currency};
+      factor=rates[source.currency];sent=false;
+      el("pay-market").textContent=market.country+" ("+market.currency+")";el("go-shop").textContent="กลับไปแท็บร้าน ↗";reset();
+    }
+  };
+}

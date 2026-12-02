@@ -1,0 +1,34 @@
+{
+  "manifest_version": 3,
+  "name": "เติมเกม heartopia",
+  "version": "1.8.0",
+  "description": "เปรียบเทียบราคาแพ็ก Heartopia หลายประเทศเป็นเงินบาท",
+  "permissions": [
+    "storage",
+    "activeTab",
+    "scripting"
+  ],
+  "action": {
+    "default_title": "เติมเกม heartopia",
+    "default_icon": {
+      "16": "icons/heartopia-16.png",
+      "32": "icons/heartopia-32.png",
+      "48": "icons/heartopia-48.png",
+      "128": "icons/heartopia-128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/heartopia-16.png",
+    "32": "icons/heartopia-32.png",
+    "48": "icons/heartopia-48.png",
+    "128": "icons/heartopia-128.png"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "optional_host_permissions": ["https://htp.i-amservice.com/*"],
+  "host_permissions": [
+    "https://open.er-api.com/*",
+    "https://www.joytify.com/*"
+  ]
+}

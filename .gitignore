@@ -1,0 +1,5 @@
+# fp_device_id ของร้าน — ห้ามขึ้น git
+config.js
+*.zip
+*.rar
+*.bak

@@ -1,0 +1,10 @@
+/* Pack picker and order summary adapted from the supplied app.html. */
+.main { display:grid; grid-template-columns:1fr; gap:18px; margin-top:18px; }
+.order { position:sticky; top:16px; align-self:start; }
+.grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(190px,1fr)); gap:18px 12px; padding-top:8px; }
+.pack { position:relative; text-align:left; padding:20px 16px 16px; border-radius:20px; border:1px solid var(--line); background:var(--surface); display:flex; flex-direction:column; gap:9px; min-height:200px; color:var(--text); transition:transform .18s var(--ease), border-color .18s, box-shadow .18s, background .18s; }
+.pack:hover { transform:translateY(-2px); background:#fff; border-color:var(--line-2); box-shadow:0 12px 28px rgba(17,18,20,.08); }
+.amount { display:flex; align-items:baseline; gap:6px; }
+.price { font-size:23px; font-weight:800; color:var(--text); line-height:1.15; letter-spacing:-.4px; }
+.panel { background:var(--card); border:1px solid var(--line); border-radius:var(--r); padding:20px; box-shadow:var(--shadow); }
+.btn { display:inline-flex; align-items:center; justify-content:center; gap:8px; min-height:44px; padding:0 18px; border-radius:999px; border:1px solid var(--line-2); background:var(--card); color:var(--text); font-weight:600; transition:transform .12s var(--ease), background .15s, opacity .15s; }
