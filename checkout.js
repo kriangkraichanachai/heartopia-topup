@@ -77,7 +77,7 @@ const errors = {
 };
 export function checkoutPanel() {
   const el=id=>document.getElementById(id);
-  let source, pack, factor, quote, busy=false, sent=false, revision=0;
+  let source, pack, targetMarket, override=false, factor, quote, busy=false, sent=false, revision=0;
   const uid=el("lookup-uid"), aid=el("lookup-aid");
   const serverChoice=el("lookup-server"), feedback=el("lookup-status");
   const checkButton=el("check-character");
@@ -93,7 +93,7 @@ export function checkoutPanel() {
   const recipientReady=()=>Boolean(serverChoice.value && uid.value.trim()) && /^[0-9]+$/.test(aid.value);
   const status=text=>{el("pay-status").textContent=text;};
   function controls() {
-    el("read-charge").disabled=!source || busy || sent;
+    el("read-charge").disabled=(!source && !targetMarket) || busy || sent;
     el("pay-confirm").disabled=!recipientReady() || !quote || busy || sent;
     el("pay-open").disabled=el("pay-confirm").disabled || !el("pay-confirm").checked;
   }
@@ -105,8 +105,9 @@ export function checkoutPanel() {
     el("pay-source").textContent="ยังไม่ได้อ่านยอดจากร้าน";
     el("pay-baht").textContent="";
     el("pay-open").textContent="ยืนยันและไปหน้าชำระของร้าน";
-    status(!source ? "เลือกตัวละคร แพ็ก และช่องทางในร้าน Heartopia แล้วกดไอคอนส่วนขยายบนแท็บร้านเพื่อนำเข้าราคา"
-      : sent ? errors.started : "เลือกแพ็กและช่องทางในแท็บร้าน แล้วกดอ่านยอดจากร้าน");
+    status(sent ? errors.started : targetMarket && !override ?
+      "อ่านยอดจริงจากร้าน XD "+targetMarket.country+" ("+targetMarket.currency+") สำหรับแพ็กนี้" :
+      source ? "เลือกแพ็กและช่องทางในแท็บร้าน แล้วกดอ่านยอดจากร้าน" : "รอราคาแพ็กจากร้าน XD");
     controls();
   }
   function formatAmount(amount, currency) {
@@ -138,16 +139,35 @@ export function checkoutPanel() {
       status(isMyCard ? "เมื่อยืนยัน ร้านจะเปิดขั้นตอน MyCard สำหรับยอดนี้" : "เมื่อยืนยัน ให้ดำเนินการต่อที่ปุ่มของร้าน");
     }
   }
-  async function run(submit=false) {
-    if (!source || busy || sent || (submit && (!recipientReady() || !quote || !el("pay-confirm").checked))) return;
-    const generation=revision;
+  async function run(submit=false,focusOnly=false) {
+    if ((!source && !targetMarket) || busy || (sent && !focusOnly) || (submit && (!recipientReady() || !quote || !el("pay-confirm").checked))) return;
+    let generation=revision;
     busy=true; controls();
     try {
+      if (!override && !submit) {
+        const match=await chrome.runtime.sendMessage({type:"find-checkout-tab",currency:targetMarket.currency,
+          packId:pack.id,legacyId:pack.requiresSku?null:pack.legacyId,preferredTabId:source?.tabId});
+        if (generation!==revision) return;
+        if (!match?.documentId) {
+          source=null;reset();
+          status("ยังไม่พบแท็บร้าน XD ที่แสดงแพ็กนี้เป็น "+targetMarket.currency+" · เปิดร้านที่แสดงราคา"+targetMarket.country+" แล้วกดอ่านยอดอีกครั้ง");
+          return;
+        }
+        if (quote && (source?.documentId!==match.documentId || source?.sku!==match.sku)) {
+          reset();generation=revision;
+        }
+        source={...match,hasSkus:Boolean(match.sku),currency:targetMarket.currency,country:targetMarket.country};
+      }
+      if (focusOnly) {
+        const tab=await chrome.tabs.update(source.tabId,{active:true});
+        await chrome.windows.update(tab.windowId,{focused:true});
+        return;
+      }
       const names=[pack.name];
       const id=pack.legacyId || pack.id;
       if (pack.category==="เพชรหัวใจ") names.push(id+" Heart Diamond",id+" Heart Diamonds",id+" 心鑽");
       else if (id==="junior" || id==="formal") names.push("GAMG "+(id==="junior"?"Junior":"Formal")+" Membership");
-      const sku=source.hasSkus ? pack.sku : undefined;
+      const sku=source.sku || (source.hasSkus ? pack.sku : undefined);
       if (pack.sku && !sku && (!pack.legacyId || pack.requiresSku)) {reset();status(errors.pack);return;}
       const [entry]=await chrome.scripting.executeScript({target:{tabId:source.tabId,documentIds:[source.documentId]},
         world:sku?"MAIN":"ISOLATED",func:inspectCheckout,args:[{origin:source.origin,names,sku,currency:source.currency,recipientServer:serverChoice.value,expected:submit?quote:null}]});
@@ -223,15 +243,30 @@ export function checkoutPanel() {
   el("read-charge").onclick=()=>run();
   el("pay-confirm").onchange=controls;
   el("pay-open").onclick=()=>run(true);
-  el("go-shop").onclick=event=>{if(source){event.preventDefault();chrome.tabs.update(source.tabId,{active:true}).catch(()=>status(errors.page));}};
+  el("go-shop").onclick=event=>{
+    if(source || targetMarket) {event.preventDefault();run(false,true);}
+  };
   return {
-    select(next,rates){
-      factor=source && rates[source.currency];
-      if (next===pack) {showEstimate();return;}
+    select(next,rates,market,picked){
+      const changed=next!==pack;
+      if (changed || picked) {
+        override=false;
+        el("import-market").value="";
+      }
+      const targetChanged=targetMarket?.currency!==market?.currency;
+      targetMarket=market;
+      factor=rates[override?source?.currency:market?.currency];
+      if (!changed && !(picked && !override) && (!targetChanged || override)) {showEstimate();return;}
+      if (!override) {
+        source=null;
+        el("pay-market").textContent=market?market.country+" ("+market.currency+")":"—";
+        el("go-shop").textContent=market?"ไปแท็บร้าน XD "+market.country+" ↗":"เปิดร้าน Heartopia ↗";
+      }
       pack=next;el("pay-pack").textContent=pack.name;reset();
     },
     connect(draft,market,rates){
       if (!Number.isInteger(draft.tabId) || !draft.documentId) return;
+      override=true;
       source={tabId:draft.tabId,documentId:draft.documentId,origin:draft.origin,currency:market.currency,country:market.country,
         hasSkus:draft.origin==="https://webpay.xd.com" && draft.rows.some(row=>row[2])};
       factor=rates[source.currency];sent=false;

@@ -75,6 +75,51 @@ const shopFixture = `<!doctype html><meta charset="utf-8">
   <div class="home-submit"><input type="checkbox" checked>
     <button class="btn-submit" onclick="location.href='/fixture/mycard'">Confirm Order</button></div>`;
 
+test("a JPY winner routes checkout to the live Japanese shop even when imported from Malaysia", async t=>{
+  const context=await chromium.launchPersistentContext("",{
+    executablePath:process.env.CHROMIUM_PATH || chromium.executablePath(),headless:true,
+    args:["--disable-extensions-except="+extension,"--load-extension="+extension,"--enable-unsafe-extension-debugging",
+      "--disable-background-networking","--host-resolver-rules=MAP * ~NOTFOUND"]
+  });
+  t.after(()=>context.close());
+  await context.route(/^https?:/,route=>{
+    const url=new URL(route.request().url());
+    if(url.origin!==origin) return route.abort();
+    const jp=url.searchParams.has("jp");
+    const catalog=jp?"JPY 60":"MYR 1.81", charge=jp?"JPY 63":"MYR 1.81";
+    return route.fulfill({contentType:"text/html; charset=utf-8",body:`
+      <div class="ant-form-item"><label>Character</label><select><option>Sample</option></select></div>
+      <div class="ant-form-item"><label>Server</label><select><option>SEA</option></select></div>
+      <div class="product-card active"><b class="product-name">20 Heart Diamonds</b><span class="product-price">${catalog}</span></div>
+      <input class="order-quantity__input" value="1">
+      <div class="channel checked"><b class="header-name">Credit Card</b><span class="price">${charge}</span></div>`});
+  });
+  const worker=context.serviceWorkers()[0] || await context.waitForEvent("serviceworker");
+  await worker.evaluate(()=>chrome.storage.local.set({"xd.price.JPY.20":{
+    currency:"JPY",packId:"20",amount:60,time:Date.now(),origin:"https://webpay.xd.com"}}));
+  const malaysia=await context.newPage();
+  await malaysia.goto(origin+"/heartopia?my");
+  const cdp=await context.browser().newBrowserCDPSession();
+  const {targetInfos}=await cdp.send("Target.getTargets",{filter:[{type:"tab"}]});
+  const opened=context.waitForEvent("page");
+  await cdp.send("Extensions.triggerAction",{id:new URL(worker.url()).host,targetId:targetInfos.find(t=>t.url===malaysia.url()).targetId});
+  const panel=await opened;
+  await panel.locator("#import-status").getByText(/MYR/).waitFor();
+  await panel.locator("#pay-market").getByText("ญี่ปุ่น (JPY)").waitFor();
+  await panel.locator("#read-charge").click();
+  await panel.locator("#pay-status").getByText(/ยังไม่พบแท็บร้าน XD.*JPY/).waitFor();
+  assert.equal(await panel.locator("#pay-total").innerText(),"—");
+  const japan=await context.newPage();
+  await japan.goto(origin+"/heartopia?jp");
+  await panel.locator("#read-charge").click();
+  await panel.locator("#pay-total").getByText("63.00 JPY").waitFor();
+  await japan.close();
+  await panel.locator("#read-charge").click();
+  await panel.locator("#pay-status").getByText(/ยังไม่พบแท็บร้าน XD.*JPY/).waitFor();
+  assert.equal(await panel.locator("#pay-total").innerText(),"—");
+  assert.equal(await panel.locator("#pay-open").isDisabled(),true);
+});
+
 test("localized storefront amounts require a matching currency and valid grouping", async () => {
   const {parseShopAmount,shopPrices} = await import("../shop-prices.js");
   for (const [currency, price, expected] of [

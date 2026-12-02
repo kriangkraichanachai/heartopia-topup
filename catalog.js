@@ -91,10 +91,9 @@ function node(tag, className, text) {
   if (text) element.textContent = text;
   return element;
 }
-function render() {
+function render(picked=false) {
   el("other-packs").hidden=!Array.from(discovered.values()).some(p=>p.category==="แพ็กอื่น");
   sessionStorage.setItem("heartopia.pack",selected.id);
-  checkout.select(selected, fx.rates);
   for (const [pack, card] of cards) {
     card.hidden = variants.has(pack.id) || (filter !== "ทั้งหมด" && filter !== pack.category);
     card.setAttribute("aria-pressed",String(pack===selected));
@@ -122,6 +121,7 @@ function render() {
   }
   el("catalog-summary").textContent=selected.name;
   const rows=offers(selected), best=lowest(rows);
+  checkout.select(selected, fx.rates, rows[0]?.m, picked);
   el("winner").textContent=best ? "ราคาต่ำสุดในตลาด XD ที่เทียบได้ · "+best.sellers+" ≈ "+best.total :
     rows.length ? "มีราคา XD จาก "+rows[0].m.country+" ตลาดเดียว · รอราคาแพ็กเดียวกันจากตลาดอื่น" : "ยังมีราคาไม่พอสำหรับเทียบข้ามประเทศ";
   el("mobile-summary").textContent="ดูราคา XD ทุกตลาดของ "+selected.name+" ↓";
@@ -170,7 +170,7 @@ function addCard(pack) {
   card.onclick=()=>{
     restoreId=null;
     selected=pack;
-    render();
+    render(true);
     el("checkout-title").focus();
   };
   cards.set(pack,card); el("catalog-packs").append(card);
@@ -300,15 +300,16 @@ async function importShop() {
   const choices=shopMarkets.filter(m=>candidates.has(m.currency));
   const connect = market => {
     checkout.connect(draft,market,fx.rates);
-    message.textContent="เทียบราคาแล้ว · ช่องทางชำระจากแท็บร้าน "+market.currency;
   };
-  if (choices.length===1) connect(choices[0]);
+  if (choices.length===1 && draft.origin==="https://webpay.xd.com") {
+    message.textContent="อ่านราคาจากแท็บร้าน "+choices[0].currency+" แล้ว";
+  }
   else {
     el("market-label").hidden=false;
-    select.add(new Option("เลือกสกุลเงินที่จะชำระ",""));
+    select.add(new Option("ตามตลาดบนการ์ดแพ็ก",""));
     for (const m of choices) select.add(new Option(m.country+" · "+m.currency,m.id));
-    message.textContent="เพิ่มราคาทุกสกุลที่รองรับแล้ว เลือกสกุลเงินเฉพาะเมื่อจะชำระ";
-    select.onchange=()=>{const market=choices.find(m=>m.id===select.value);if(market) connect(market);};
+    message.textContent="อ่านราคาแล้ว · เลือกสกุลเงินเองได้สำหรับแพ็กที่กำลังดู";
+    select.onchange=()=>{const market=choices.find(m=>m.id===select.value);if(market) connect(market);else render(true);};
   }
   await chrome.storage.session.remove(id);
   history.replaceState(null,"",location.pathname);

@@ -56,6 +56,21 @@ function queueScan(tabId,documentId) {
 async function shopTabs() {
   return (await chrome.tabs.query({url:shopUrl+"*"})).filter(tab=>shopPage.test(tab.url || tab.pendingUrl));
 }
+async function findCheckoutTab({currency,packId,legacyId,preferredTabId}) {
+  const origin="https://webpay.xd.com";
+  const tabs=await shopTabs();
+  tabs.sort((a,b)=>Number(b.id===preferredTabId)-Number(a.id===preferredTabId) || b.lastAccessed-a.lastAccessed);
+  for (const tab of tabs) {
+    try {
+      const [entry]=await chrome.scripting.executeScript({target:{tabId:tab.id},world:"MAIN",func:readShopRows,args:[true]});
+      const matches=Array.from(shopEntries({origin,rows:entry.result})).filter(row=>row.currency===currency &&
+        (row.packId===packId || row.packId===legacyId || row.legacyId===packId));
+      if (matches.length!==1) continue;
+      return {tabId:tab.id,documentId:entry.documentId,origin,sku:matches[0].packId.startsWith("xd:")?matches[0].packId.slice(3):null};
+    } catch { /* A tab may close or navigate while the catalog is being read. */ }
+  }
+  return null;
+}
 async function syncCatalog() {
   const tabs=await shopTabs();
   if (!tabs.length) {
@@ -84,6 +99,8 @@ chrome.runtime.onMessage.addListener((msg,sender,reply)=>{
   let task;
   if (msg?.type==="read-xd-catalog" && sender.frameId===0 && shopPage.test(sender.url || "")) {
     task=queueScan(sender.tab.id,sender.documentId);
+  } else if (msg?.type==="find-checkout-tab" && sender.url?.split("#")[0]===chrome.runtime.getURL("app.html")) {
+    task=findCheckoutTab(msg);
   } else if (msg?.type==="sync-xd-catalog" && sender.url?.split("#")[0]===chrome.runtime.getURL("app.html")) {
     syncing ??= syncCatalog().finally(()=>{syncing=null;});
     task=syncing;
