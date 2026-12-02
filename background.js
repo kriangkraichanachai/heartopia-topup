@@ -36,6 +36,7 @@ chrome.runtime.onMessage.addListener((msg,sender,reply)=>{
   if (msg?.type!=="shop-prices" || sender.frameId!==0 ||
       !/^https:\/\/webpay\.(xd\.com|starforce\.tw)\/heartopia\/?(?:[?#]|$)/.test(sender.url || "")) return;
   const origin=new URL(sender.url).origin, time=Date.now(), updates={};
+  if (origin !== "https://webpay.xd.com") return;
   for (const [currency,prices] of shopPrices({origin,rows:msg.rows})) {
     for (const [packId,amount] of Object.entries(prices))
       updates["xd.price."+currency+"."+packId]={currency,packId,amount,time,origin};

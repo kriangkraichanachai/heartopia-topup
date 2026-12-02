@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "เติมเกม heartopia",
-  "version": "1.11.0",
+  "version": "1.12.0",
   "description": "เปรียบเทียบราคาแพ็ก Heartopia หลายประเทศเป็นเงินบาท",
   "permissions": [
     "storage",
@@ -33,7 +33,6 @@
   }],
   "optional_host_permissions": ["https://htp.i-amservice.com/*"],
   "host_permissions": [
-    "https://open.er-api.com/*",
-    "https://www.joytify.com/*"
+    "https://open.er-api.com/*"
   ]
 }
