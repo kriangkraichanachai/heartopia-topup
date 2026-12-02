@@ -32,8 +32,8 @@ export function inspectCheckout(input) {
   if (myCard && input.currency !== "TWD") return {error:"currency"};
   if (!myCard && !/^(credit(?:\s*\/\s*debit)? card|debit card|บัตรเครดิต(?:\s*\/\s*เดบิต)?|信用卡)$/i.test(channel)) return {error:"channel"};
   const value = text(channels[0].querySelector(".price:not(del):not(s)"));
-  const aliases = {THB:["THB","฿"],TWD:["TWD","NTD","NT$"],MYR:["MYR","RM"],SGD:["SGD","S$"],PHP:["PHP","₱"]};
-  const token = aliases[input.currency]?.find(t=>value.startsWith(t) || value.endsWith(t));
+  const aliases = {USD:["USD","US$"],THB:["THB","฿"],TWD:["TWD","NTD","NT$"],MYR:["MYR","RM"],SGD:["SGD","S$"],PHP:["PHP","₱"]};
+  const token = (aliases[input.currency] || [input.currency]).find(t=>value.startsWith(t) || value.endsWith(t));
   const digits = token && value.replace(token,"").trim();
   if (!digits || !/^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,2})?$/.test(digits)) return {error:"currency"};
   const amount = Number(digits.replaceAll(",",""));
