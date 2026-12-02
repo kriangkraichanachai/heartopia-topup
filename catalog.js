@@ -21,7 +21,17 @@ const savedFx = cached("fx");
 let fx = validRates(savedFx) && savedFx.time > sourceRates.time ? savedFx : sourceRates;
 const quotes = new Map();
 const shopMarkets = markets.filter(m=>m.id!=="th-htp").map(m=>({...m,id:"game-"+m.id,shop:"ร้านเกม",prices:{}}));
-const existingCurrencies = new Set(shopMarkets.map(m => m.currency));
+const targetMarkets = [
+  ["th","ไทย","THB"], ["jp","ญี่ปุ่น","JPY"], ["kr","เกาหลีใต้","KRW"],
+  ["tw","ไต้หวัน","TWD"], ["us","สหรัฐฯ","USD"], ["my","มาเลเซีย","MYR"],
+  ["ph","ฟิลิปปินส์","PHP"], ["id","อินโดนีเซีย","IDR"], ["pk","ปากีสถาน","PKR"]
+];
+for (const [code,country,currency] of targetMarkets) {
+  if (!shopMarkets.some(m => m.country === country)) {
+    shopMarkets.push({id:"game-"+code,country,currency,shop:"ร้าน XD",prices:{}});
+  }
+}
+const existingCurrencies = new Set(markets.map(m => m.currency));
 for (const currency of Intl.supportedValuesOf("currency")) {
   if (existingCurrencies.has(currency)) continue;
   shopMarkets.push({id:"game-"+currency.toLowerCase(),country:"หน้าร้าน "+currency,currency,shop:"ร้าน XD",prices:{}});
@@ -106,6 +116,10 @@ function render() {
     row.append(link,node("strong","",formatLocal(amount)+" "+m.currency+" · ≈ "+baht.format(cents/100)),node("small","",date));
     return row;
   }));
+  const available = new Set(rows.map(row => row.m.country));
+  const pending = targetMarkets.filter(([,country]) => !available.has(country)).map(([,country]) => country);
+  el("target-status").textContent = "ราคาเทียบเป็นบาทได้สำหรับแพ็กนี้ "+(9-pending.length)+"/9 ตลาดหลัก"+
+    (pending.length ? " · รอราคาหรือเรทของ "+pending.join(", ") : "");
   el("rate-note").textContent="เรทกลาง ณ "+dateText(fx.time);
 }
 for (const pack of packs) {
@@ -199,12 +213,7 @@ async function importShop() {
   if (!Array.isArray(draft?.rows) || Date.now()-draft.time>30*60*1000) return;
   const aliases={USD:["USD","US$"],THB:["THB","฿"],TWD:["TWD","NTD","NT$"],SGD:["SGD","S$"],MYR:["MYR","RM"],PHP:["PHP","₱"]};
   const candidates=new Map();
-  const existingCurrencies = new Set(shopMarkets.map(m => m.currency));
-for (const currency of Intl.supportedValuesOf("currency")) {
-  if (existingCurrencies.has(currency)) continue;
-  shopMarkets.push({id:"game-"+currency.toLowerCase(),country:"หน้าร้าน "+currency,currency,shop:"ร้าน XD",prices:{}});
-}
-for (const m of shopMarkets) {
+  for (const m of shopMarkets) {
     if (draft.origin==="https://webpay.starforce.tw" && m.currency!=="TWD") continue;
     const prices={};
     for (const [name,raw] of draft.rows) {

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "เติมเกม heartopia",
-  "version": "1.9.1",
+  "version": "1.10.0",
   "description": "เปรียบเทียบราคาแพ็ก Heartopia หลายประเทศเป็นเงินบาท",
   "permissions": [
     "storage",
