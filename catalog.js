@@ -21,6 +21,11 @@ const savedFx = cached("fx");
 let fx = validRates(savedFx) && savedFx.time > sourceRates.time ? savedFx : sourceRates;
 const quotes = new Map();
 const shopMarkets = markets.filter(m=>m.id!=="th-htp").map(m=>({...m,id:"game-"+m.id,shop:"ร้านเกม",prices:{}}));
+const existingCurrencies = new Set(shopMarkets.map(m => m.currency));
+for (const currency of Intl.supportedValuesOf("currency")) {
+  if (existingCurrencies.has(currency)) continue;
+  shopMarkets.push({id:"game-"+currency.toLowerCase(),country:"หน้าร้าน "+currency,currency,shop:"ร้าน XD",prices:{}});
+}
 for (const m of shopMarkets) {
   const saved=cached(m.id);
   if (validAmount(saved?.time) && saved.time<=Date.now() && saved.prices &&
@@ -93,7 +98,7 @@ function render() {
   const rows=offers(selected), best=lowest(rows);
   el("winner").textContent=best ? "ราคาอ้างอิงต่ำสุด · "+best.sellers+" ≈ "+best.total : "ยังมีราคาไม่พอสำหรับเทียบข้ามประเทศ";
   el("mobile-summary").textContent="ดูราคาทุกร้านของ "+selected.name+" ↓";
-  el("comparison-info").textContent = "แพ็กที่เลือกเทียบได้ "+new Set(rows.map(r=>r.m.country)).size+" ประเทศ · เรทกลาง "+dateText(fx.time);
+  el("comparison-info").textContent = "แพ็กที่เลือกเทียบได้ "+new Set(rows.map(r=>r.m.country)).size+" ตลาด · เรทกลาง "+dateText(fx.time);
   el("ranking").replaceChildren(...rows.map(({m,amount,cents,date})=>{
     const row=node("li");
     const link=node(m.url?"a":"span","",m.country+" · "+m.shop);
@@ -192,9 +197,14 @@ async function importShop() {
   el("market-label").hidden=true;
   message.textContent="ยังอ่านราคาแพ็กที่เทียบได้จากแท็บร้านไม่ได้ เปิดหน้าที่เห็นชื่อแพ็กและราคาแล้วกดไอคอนอีกครั้ง";
   if (!Array.isArray(draft?.rows) || Date.now()-draft.time>30*60*1000) return;
-  const aliases={THB:["THB","฿"],TWD:["TWD","NTD","NT$"],SGD:["SGD","S$"],MYR:["MYR","RM"],PHP:["PHP","₱"]};
+  const aliases={USD:["USD","US$"],THB:["THB","฿"],TWD:["TWD","NTD","NT$"],SGD:["SGD","S$"],MYR:["MYR","RM"],PHP:["PHP","₱"]};
   const candidates=new Map();
-  for (const m of shopMarkets) {
+  const existingCurrencies = new Set(shopMarkets.map(m => m.currency));
+for (const currency of Intl.supportedValuesOf("currency")) {
+  if (existingCurrencies.has(currency)) continue;
+  shopMarkets.push({id:"game-"+currency.toLowerCase(),country:"หน้าร้าน "+currency,currency,shop:"ร้าน XD",prices:{}});
+}
+for (const m of shopMarkets) {
     if (draft.origin==="https://webpay.starforce.tw" && m.currency!=="TWD") continue;
     const prices={};
     for (const [name,raw] of draft.rows) {
@@ -204,7 +214,7 @@ async function importShop() {
         title.match(/^GAMG (Junior|Formal) Membership$/i)?.[1].toLowerCase()));
       if (!pack) continue;
       const price=raw.trim().toUpperCase();
-      const symbol=aliases[m.currency].find(s=>price.startsWith(s)||price.endsWith(s));
+      const symbol=(aliases[m.currency] || [m.currency]).find(s=>price.startsWith(s)||price.endsWith(s));
       if (!symbol) continue;
       const value=price.replace(symbol,"").trim();
       if (!/^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,2})?$/.test(value)) continue;
@@ -226,7 +236,8 @@ async function importShop() {
     m.url=entry.origin+"/heartopia"; quotes.set(m.id,entry); remember(m.id,entry);
     checkout.connect(draft,m,fx.rates);
     render(); button.disabled=true; select.disabled=true;
-    message.textContent="เพิ่มราคา "+Object.keys(entry.prices).length+" แพ็กจากร้านเกมของ"+m.country+" แล้ว";
+    message.textContent="เพิ่มราคา "+Object.keys(entry.prices).length+" แพ็กจาก "+m.country+" แล้ว";
+    if (!validAmount(fx.rates[m.currency])) message.textContent+=" · รอเรท "+m.currency+" เพื่อเทียบเป็นบาท กดอัปเดตราคาและเรท";
     await chrome.storage.session.remove(id);
     history.replaceState(null,"",location.pathname);
   };

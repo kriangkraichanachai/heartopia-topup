@@ -12,6 +12,8 @@ const shopFixture = `<!doctype html><meta charset="utf-8">
   <div class="ant-form-item"><label>Server</label><select><option>SEA</option></select></div>
   <div class="product-card active"><span class="product-name">60 Heart Diamonds</span>
     <span class="product-price">NT$33</span></div>
+  <div class="product-card"><span class="product-name">60เพชรหัวใจ</span><span class="product-price">USD 0.99</span></div>
+  <div class="product-card"><span class="product-name">20 เพชรหัวใจ</span><span class="product-price">JPY 100</span></div>
   <input class="order-quantity__input" value="1">
   <div class="channel checked"><span class="header-name">MyCard</span><span class="price">NT$35</span></div>
   <div class="home-submit"><input type="checkbox" checked>
@@ -55,6 +57,8 @@ test("60 diamonds: compares references, binds MyCard to the shop and rechecks be
   const nextPage = context.waitForEvent("page");
   await browserCdp.send("Extensions.triggerAction", {id:extensionId, targetId:shopTab.targetId});
   const panel = await nextPage;
+  await panel.locator('#import-market option[value="game-usd"]').waitFor({state:"attached"});
+  assert.equal(await panel.locator('#import-market option[value="game-jpy"]').count(), 1);
   await panel.locator("#import-market").selectOption("game-tw");
   await panel.locator("#save-import").click();
   await panel.locator("#lookup-uid").fill("test-60");
@@ -84,12 +88,12 @@ test("60 diamonds: compares references, binds MyCard to the shop and rechecks be
   assert.equal(handoffs, 0);
 
   await panel.locator("#pay-confirm").check();
-  await shop.locator(".product-name").evaluate(el => { el.textContent = "20 Heart Diamonds"; });
+  await shop.locator(".product-card.active .product-name").evaluate(el => { el.textContent = "20 Heart Diamonds"; });
   await panel.locator("#pay-open").click();
   await panel.locator("#pay-status").getByText(/เลือกแพ็กเดียวกับ/).waitFor();
   assert.equal(await panel.locator("#pay-open").isDisabled(), true);
   assert.equal(handoffs, 0);
-  await shop.locator(".product-name").evaluate(el => { el.textContent = "60 Heart Diamonds"; });
+  await shop.locator(".product-card.active .product-name").evaluate(el => { el.textContent = "60 Heart Diamonds"; });
   await readCharge();
   await panel.getByRole("button", {name:/MyCard.*38.00 TWD/}).waitFor();
   await panel.locator("#pay-confirm").check();
