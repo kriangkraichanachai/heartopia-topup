@@ -14,6 +14,8 @@ const shopFixture = `<!doctype html><meta charset="utf-8">
     <span class="product-price">NT$33</span></div>
   <div class="product-card"><span class="product-name">60เพชรหัวใจ</span><span class="product-price">USD 0.99</span></div>
   <div class="product-card"><span class="product-name">20 เพชรหัวใจ</span><span class="product-price">JPY 100</span></div>
+  ${["KRW","THB","MYR","PHP","IDR","PKR"].map(code =>
+    `<div class="product-card"><span class="product-name">20 Heart Diamonds</span><span class="product-price">${code} 100</span></div>`).join("")}
   <input class="order-quantity__input" value="1">
   <div class="channel checked"><span class="header-name">MyCard</span><span class="price">NT$35</span></div>
   <div class="home-submit"><input type="checkbox" checked>
@@ -59,6 +61,9 @@ test("60 diamonds: compares references, binds MyCard to the shop and rechecks be
   const panel = await nextPage;
   await panel.locator('#import-market option[value="game-usd"]').waitFor({state:"attached"});
   assert.equal(await panel.locator('#import-market option[value="game-jpy"]').count(), 1);
+  for (const code of ["jp","us","th","tw","ph","my","kr","id","pk"]) {
+    assert.equal(await panel.locator(`#import-market option[value="game-${code}"]`).count(), 1);
+  }
   await panel.locator("#import-market").selectOption("game-tw");
   await panel.locator("#save-import").click();
   await panel.locator("#lookup-uid").fill("test-60");
