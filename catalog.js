@@ -6,7 +6,11 @@ const el = id => document.getElementById(id);
 const dateText = time => new Intl.DateTimeFormat("th-TH", {dateStyle:"medium", timeStyle:"short"}).format(time);
 const baht = new Intl.NumberFormat("th-TH", {style:"currency", currency:"THB"});
 const formatLocal = value => value.toLocaleString("th-TH", {maximumFractionDigits:2});
-const sourceRates = {time:1796083351000, rates:{THB:1,TWD:0.97016,PHP:1.879286,MYR:0.121669,SGD:0.038079}};
+// THB snapshot from open.er-api.com/v6/latest/THB, in local currency per baht.
+const sourceRates = {time:1796169752000, rates:{
+  THB:1, JPY:4.724835, KRW:39.143453, TWD:0.970289, MYR:0.121878,
+  PHP:1.881486, IDR:541.122456, PKR:8.161956, SGD:0.038114
+}};
 const validAmount = val => Number.isFinite(val) && val > 0;
 function cached(key) {
   try { return JSON.parse(localStorage.getItem("heartopia.compare.1."+key)); } catch { return null; }
@@ -16,10 +20,20 @@ function remember(key, value) {
 }
 function validRates(fx) {
   return validAmount(fx?.time) && fx.time <= Date.now()+300000 &&
-    fx.rates?.THB === 1 && Object.keys(sourceRates.rates).every(currency => validAmount(fx.rates[currency]));
+    fx.rates?.THB === 1 && ["TWD","PHP","MYR","SGD"].every(currency => validAmount(fx.rates[currency]));
+}
+function withFallbackRates(snapshot) {
+  const rates={...snapshot.rates};
+  const fallback=[];
+  for (const [currency,rate] of Object.entries(sourceRates.rates)) {
+    if (validAmount(rates[currency])) continue;
+    rates[currency]=rate;
+    fallback.push(currency);
+  }
+  return {...snapshot,rates,fallback};
 }
 const savedFx = cached("fx");
-let fx = validRates(savedFx) && savedFx.time > sourceRates.time ? savedFx : sourceRates;
+let fx = withFallbackRates(validRates(savedFx) && savedFx.time > sourceRates.time ? savedFx : sourceRates);
 const quotes = new Map();
 const targetMarkets = [
   ["th","ไทย","THB"], ["jp","ญี่ปุ่น","JPY"], ["kr","เกาหลีใต้","KRW"],
@@ -127,7 +141,8 @@ function render() {
     missingPack.length && "มีราคาแพ็กอื่นแล้ว ยังขาดราคาของแพ็กนี้ใน "+missingPack.join(", "),
     unseen.length && "ยังไม่มีราคา XD ที่บันทึกไว้สำหรับ "+unseen.join(", ")
   ].filter(Boolean).join(" · ");
-  el("rate-note").textContent="เรทกลาง ณ "+dateText(fx.time);
+  el("rate-note").textContent="เรทกลาง ณ "+dateText(fx.time)+(fx.fallback.length
+    ? " · "+fx.fallback.join(", ")+" ใช้เรทสำรอง ณ "+dateText(sourceRates.time) : "");
 }
 for (const pack of packs) {
   const card=node("button","pack"); card.type="button";
@@ -183,7 +198,7 @@ async function refreshFx() {
   const json=await (await get("https://open.er-api.com/v6/latest/THB")).json();
   const next={time:json.time_last_update_unix*1000,rates:json.rates};
   if (json.result!=="success" || json.base_code!=="THB" || !validRates(next) || next.time < fx.time) throw Error("Invalid rates");
-  fx=next; remember("fx",next);
+  fx=withFallbackRates(next); remember("fx",next);
 }
 async function refreshPrices() {
   const button=el("refresh-prices");

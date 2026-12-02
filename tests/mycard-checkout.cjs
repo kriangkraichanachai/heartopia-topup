@@ -17,13 +17,24 @@ const shopFixture = `<!doctype html><meta charset="utf-8">
   ${["KRW","THB","MYR","PHP","IDR","PKR"].map(code =>
     `<div class="product-card"><span class="product-name">20 Heart Diamonds</span><span class="product-price">${code} 100</span></div>`).join("")}
   <div class="product-card"><span class="product-name">60 Heart Diamonds</span><span class="product-price">THB 50</span></div>
-  <div class="product-card"><span class="product-name">สมาชิกทางการลูกโอ๊กทองคำ</span><span class="product-price">₩4,400</span></div>
+  ${["4,400원","RM12.90","₱ 119.50","Rp15.000,00","PKRs. 1,250"].map(price =>
+    `<div class="product-card"><span class="product-name">สมาชิกทางการลูกโอ๊กทองคำ</span><span class="product-price">${price}</span></div>`).join("")}
   <input class="order-quantity__input" value="1">
   <div class="channel checked"><span class="header-name">MyCard</span><span class="price">NT$35</span></div>
   <div class="home-submit"><input type="checkbox" checked>
     <button class="btn-submit" onclick="location.href='/fixture/mycard'">Confirm Order</button></div>`;
 
-test("60 diamonds: compares references, binds MyCard to the shop and rechecks before handoff", async t => {
+test("localized storefront amounts require a matching currency and valid grouping", async () => {
+  const {parseShopAmount,shopPrices} = await import("../shop-prices.js");
+  for (const [currency, price, expected] of [
+    ["IDR","Rp15.000",15000], ["IDR","IDR 15,000.50",15000.5], ["IDR","15.000,50 Rp",15000.5],
+    ["KRW","₩4,400",4400], ["PKR","PKR 1,25,000",125000], ["PKR","Rs 250",null],
+    ["PHP","$10",null], ["IDR","Rp 1.23.45",null], ["MYR","₱100",null]
+  ]) assert.equal(parseShopAmount(price,currency),expected,price);
+  assert.equal(shopPrices({origin,rows:[["20 Heart Diamonds","Rs 250"],["20 Heart Diamonds","USD 5"]]}).size,0);
+});
+
+test("auto-compares five XD markets and rechecks MyCard before handoff", async t => {
   const context = await chromium.launchPersistentContext("", {
     executablePath: process.env.CHROMIUM_PATH || chromium.executablePath(),
     headless: true,
@@ -77,7 +88,18 @@ test("60 diamonds: compares references, binds MyCard to the shop and rechecks be
   }
   await panel.locator("#import-market").selectOption("game-tw");
   await panel.locator("#catalog-packs button").filter({hasText:"สมาชิกทางการลูกโอ๊กทองคำ"}).click();
-  await panel.locator("#target-status").getByText(/มีราคาแพ็กแล้ว รอเรท เกาหลีใต้/).waitFor();
+  await panel.locator("#target-status").getByText(/5\/8 ตลาดหลัก/).waitFor();
+  const ranking = await panel.locator("#ranking li").allInnerTexts();
+  const expectedMarkets = [
+    ["อินโดนีเซีย","15,000 IDR"], ["ฟิลิปปินส์","119.5 PHP"], ["มาเลเซีย","12.9 MYR"],
+    ["เกาหลีใต้","4,400 KRW"], ["ปากีสถาน","1,250 PKR"]
+  ];
+  assert.equal(ranking.length,expectedMarkets.length);
+  for (const [index,[country,price]] of expectedMarkets.entries()) {
+    assert.ok(ranking[index].includes(country) && ranking[index].includes(price),ranking[index]);
+    assert.match(ranking[index],/฿[\d,.]+/);
+  }
+  await panel.locator("#winner").getByText(/ร้าน XD อินโดนีเซีย/).waitFor();
   await panel.locator("#lookup-uid").fill("test-60");
   await panel.locator("#lookup-aid").fill("12345");
   await panel.locator("#catalog-packs button").filter({has:panel.getByText("60", {exact:true})}).click();
@@ -86,6 +108,19 @@ test("60 diamonds: compares references, binds MyCard to the shop and rechecks be
   assert.equal(await panel.locator("#pay-open").isDisabled(), true);
 
   async function readCharge() { await panel.locator("#read-charge").click(); }
+  await panel.locator("#import-market").selectOption("game-id");
+  await shop.locator(".channel .header-name").evaluate(el => { el.textContent="Credit Card"; });
+  await shop.locator(".channel .price").evaluate(el => { el.textContent="Rp15.000,50"; });
+  await readCharge();
+  await panel.locator("#pay-total").getByText("15,000.50 IDR").waitFor();
+  await panel.locator("#pay-confirm").check();
+  await shop.locator(".channel .price").evaluate(el => { el.textContent="RM15.00"; });
+  await panel.locator("#pay-open").click();
+  await panel.locator("#pay-status").getByText(/สกุลเงินของช่องทางที่เลือกไม่ตรง/).waitFor();
+  assert.equal(await panel.locator("#pay-open").isDisabled(),true);
+  await shop.locator(".channel .header-name").evaluate(el => { el.textContent="MyCard"; });
+  await shop.locator(".channel .price").evaluate(el => { el.textContent="NT$35"; });
+  await panel.locator("#import-market").selectOption("game-tw");
   await shop.locator(".order-quantity__input").fill("2");
   await readCharge();
   await panel.getByText("ตั้งจำนวนเป็น 1 แพ็กบนหน้าร้าน แล้วอ่านยอดอีกครั้ง").waitFor();

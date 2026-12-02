@@ -1,4 +1,5 @@
 import { checkRecipient, lookupMessages } from "./lookup.js";
+import { parseShopAmount } from "./shop-prices.js";
 
 // Serialized by chrome.scripting. Read only the choices and amounts visible on the merchant page.
 export function inspectCheckout(input) {
@@ -31,20 +32,15 @@ export function inspectCheckout(input) {
   const myCard = /^my\s*card$/i.test(channel);
   if (myCard && input.currency !== "TWD") return {error:"currency"};
   if (!myCard && !/^(credit(?:\s*\/\s*debit)? card|debit card|บัตรเครดิต(?:\s*\/\s*เดบิต)?|信用卡)$/i.test(channel)) return {error:"channel"};
-  const value = text(channels[0].querySelector(".price:not(del):not(s)")).normalize("NFKC");
-  const aliases = {KRW:["KRW","₩","원"],THB:["THB","฿"],TWD:["TWD","NTD","NT$"],MYR:["MYR","RM"],SGD:["SGD","S$"],PHP:["PHP","₱"]};
-  const token = (aliases[input.currency] || [input.currency]).find(t=>value.startsWith(t) || value.endsWith(t));
-  const digits = token && value.replace(token,"").trim();
-  if (!digits || !/^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,2})?$/.test(digits)) return {error:"currency"};
-  const amount = Number(digits.replaceAll(",",""));
-  if (!Number.isFinite(amount) || amount<=0) return {error:"currency"};
+  const rawAmount = text(channels[0].querySelector(".price:not(del):not(s)"));
+  if (!rawAmount) return {error:"currency"};
   const account = document.body.innerText.match(/^\s*ID\s*[:：]\s*(\d+)\s*$/im)?.[1] || "";
-  const quote = {name,server,account,product,quantity:1,channel,currency:input.currency,amount};
+  const quote = {name,server,account,product,quantity:1,channel,currency:input.currency,rawAmount};
   if (!input.expected) return {quote};
   for (const field of ["name","server","account","product","quantity","channel","currency"]) {
     if (quote[field] !== input.expected[field]) return {error:"changed"};
   }
-  if (quote.amount !== input.expected.amount) return {quote};
+  if (rawAmount !== input.expected.rawAmount) return {quote};
   const terms = document.querySelector(".home-submit input[type=checkbox]");
   if (!terms?.checked) return {error:"terms"};
   const submit = document.querySelector(".home-submit .btn-submit");
@@ -152,7 +148,9 @@ export function checkoutPanel() {
         reset();status(errors[result?.error] || errors.page);return;
       }
       if (result.quote) {
-        showQuote(result.quote);
+        const amount=parseShopAmount(result.quote.rawAmount,source.currency);
+        if (amount === null) {reset();status(errors.currency);return;}
+        showQuote({...result.quote,amount});
       } else if (submit && (result.started || result.manual)) {
         sent=Boolean(result.started);
         reset();
