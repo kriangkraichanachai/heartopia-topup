@@ -29,6 +29,7 @@ export function inspectCheckout(input) {
   if (channels.length !== 1 || channels[0].closest('[disabled],[aria-disabled=true],.disabled')) return {error:"channel"};
   const channel = text(channels[0].querySelector(".header-name"));
   const myCard = /^my\s*card$/i.test(channel);
+  if (myCard && input.currency !== "TWD") return {error:"currency"};
   if (!myCard && !/^(credit(?:\s*\/\s*debit)? card|debit card|บัตรเครดิต(?:\s*\/\s*เดบิต)?|信用卡)$/i.test(channel)) return {error:"channel"};
   const value = text(channels[0].querySelector(".price:not(del):not(s)"));
   const aliases = {THB:["THB","฿"],TWD:["TWD","NTD","NT$"],MYR:["MYR","RM"],SGD:["SGD","S$"],PHP:["PHP","₱"]};
@@ -40,7 +41,10 @@ export function inspectCheckout(input) {
   const account = document.body.innerText.match(/^\s*ID\s*[:：]\s*(\d+)\s*$/im)?.[1] || "";
   const quote = {name,server,account,product,quantity:1,channel,currency:input.currency,amount};
   if (!input.expected) return {quote};
-  if (!Object.keys(quote).every(k=>quote[k]===input.expected[k])) return {error:"changed"};
+  for (const field of ["name","server","account","product","quantity","channel","currency"]) {
+    if (quote[field] !== input.expected[field]) return {error:"changed"};
+  }
+  if (quote.amount !== input.expected.amount) return {quote};
   const terms = document.querySelector(".home-submit input[type=checkbox]");
   if (!terms?.checked) return {error:"terms"};
   const submit = document.querySelector(".home-submit .btn-submit");
@@ -97,9 +101,39 @@ export function checkoutPanel() {
     el("pay-channel").textContent=el("pay-total").textContent="—";
     el("pay-source").textContent="ยังไม่ได้อ่านยอดจากร้าน";
     el("pay-baht").textContent="";
+    el("pay-open").textContent="ยืนยันและไปหน้าชำระของร้าน";
     status(!source ? "เลือกตัวละคร แพ็ก และช่องทางในร้าน Heartopia แล้วกดไอคอนส่วนขยายบนแท็บร้านเพื่อนำเข้าราคา"
       : sent ? errors.started : "เลือกแพ็กและช่องทางในแท็บร้าน แล้วกดอ่านยอดจากร้าน");
     controls();
+  }
+  function formatAmount(amount, currency) {
+    return amount.toLocaleString("th-TH",{minimumFractionDigits:2,maximumFractionDigits:2})+" "+currency;
+  }
+  function showEstimate() {
+    el("pay-baht").textContent=quote && factor>0 ?
+      "ประมาณ "+(quote.amount/factor).toLocaleString("th-TH",{style:"currency",currency:"THB"}) : "";
+  }
+  function showQuote(next) {
+    const previous=quote;
+    quote=next;
+    el("pay-confirm").checked=false;
+    el("pay-player").textContent=[quote.name,quote.server,quote.account && "ID บัญชี "+quote.account].filter(Boolean).join(" · ");
+    el("pay-channel").textContent=quote.channel;
+    const total=formatAmount(quote.amount,quote.currency);
+    el("pay-total").textContent=total;
+    el("pay-source").textContent="อ่านยอดได้ 1 ช่องทาง · "+new URL(source.origin).host+" · "+
+      new Date().toLocaleString("th-TH",{dateStyle:"medium",timeStyle:"short"})+
+      " · ค่าธรรมเนียมเพิ่มเติมให้ตรวจที่ผู้ให้บริการชำระเงิน";
+    showEstimate();
+    const isMyCard=/^my\s*card$/i.test(quote.channel);
+    el("pay-open").textContent=isMyCard ? "ไปชำระผ่าน MyCard · "+source.country+" · "+total :
+      "กลับไปยืนยันในร้าน · "+quote.channel+" · "+total;
+    if (previous && previous.channel===quote.channel && previous.currency===quote.currency &&
+        previous.product===quote.product && previous.amount!==quote.amount) {
+      status("ยอดเปลี่ยนจาก "+formatAmount(previous.amount,previous.currency)+" เป็น "+total+" กรุณาตรวจยอดและยืนยันอีกครั้ง");
+    } else {
+      status(isMyCard ? "เมื่อยืนยัน ร้านจะเปิดขั้นตอน MyCard สำหรับยอดนี้" : "เมื่อยืนยัน ให้ดำเนินการต่อที่ปุ่มของร้าน");
+    }
   }
   async function run(submit=false) {
     if (!source || busy || sent || (submit && (!recipientReady() || !quote || !el("pay-confirm").checked))) return;
@@ -109,28 +143,24 @@ export function checkoutPanel() {
       const names=[pack.name];
       if (pack.category==="เพชรหัวใจ") names.push(pack.id+" Heart Diamond",pack.id+" Heart Diamonds",pack.id+" 心鑽");
       else names.push("GAMG "+(pack.id==="junior"?"Junior":"Formal")+" Membership");
-      if (submit) await chrome.tabs.update(source.tabId,{active:true});
-      if (generation!==revision) return;
       const [entry]=await chrome.scripting.executeScript({target:{tabId:source.tabId,documentIds:[source.documentId]},
         func:inspectCheckout,args:[{origin:source.origin,names,currency:source.currency,recipientServer:serverChoice.value,expected:submit?quote:null}]});
       if (generation!==revision) return;
       const result=entry?.result;
-      if (!result || result.error) {reset();status(errors[result?.error] || errors.page);return;}
-      if (submit) {
+      if (!result || result.error) {
+        if (result?.error==="started") sent=true;
+        reset();status(errors[result?.error] || errors.page);return;
+      }
+      if (result.quote) {
+        showQuote(result.quote);
+      } else if (submit && (result.started || result.manual)) {
         sent=Boolean(result.started);
         reset();
         status(result.manual ? "กลับไปยังปุ่มยืนยันของร้านแล้ว ตรวจยอดและดำเนินการบนแท็บร้าน" : errors.started);
-        return;
+        // Keep a newly opened provider tab active; otherwise bring the original shop forward.
+        const current=await chrome.tabs.getCurrent().catch(()=>null);
+        if (current?.active) await chrome.tabs.update(source.tabId,{active:true}).catch(()=>{});
       }
-      quote=result.quote; el("pay-confirm").checked=false;
-      el("pay-player").textContent=[quote.name,quote.server,quote.account && "ID บัญชี "+quote.account].filter(Boolean).join(" · ");
-      el("pay-channel").textContent=quote.channel;
-      el("pay-total").textContent=quote.amount.toLocaleString("th-TH",{minimumFractionDigits:2})+" "+quote.currency;
-      el("pay-source").textContent="อ่านยอดได้ 1 ช่องทาง · "+new URL(source.origin).host+" · "+
-        new Date().toLocaleString("th-TH",{dateStyle:"medium",timeStyle:"short"})+
-        " · ค่าธรรมเนียมเพิ่มเติมให้ตรวจที่ผู้ให้บริการชำระเงิน";
-      el("pay-baht").textContent=factor>0 ? "≈ "+(quote.amount/factor).toLocaleString("th-TH",{style:"currency",currency:"THB"}) : "";
-      status(/^my\s*card$/i.test(quote.channel) ? "ร้านจะเปิดขั้นตอน MyCard ให้เลือกวิธีชำระที่มีในออเดอร์นี้" : "ยืนยันแล้วกลับไปดำเนินการที่ปุ่มของร้าน");
     } catch {
       if (generation===revision) {if (submit) sent=true;reset();status(submit?"ยังยืนยันผลไม่ได้ ตรวจสถานะในแท็บร้านก่อนทำรายการใหม่":errors.page);}
     } finally {busy=false;controls();}
@@ -187,10 +217,14 @@ export function checkoutPanel() {
   el("pay-open").onclick=()=>run(true);
   el("go-shop").onclick=event=>{if(source){event.preventDefault();chrome.tabs.update(source.tabId,{active:true}).catch(()=>status(errors.page));}};
   return {
-    select(next,rates){factor=source && rates[source.currency]; if (next===pack) return;pack=next;el("pay-pack").textContent=pack.name;reset();},
+    select(next,rates){
+      factor=source && rates[source.currency];
+      if (next===pack) {showEstimate();return;}
+      pack=next;el("pay-pack").textContent=pack.name;reset();
+    },
     connect(draft,market,rates){
       if (!Number.isInteger(draft.tabId) || !draft.documentId) return;
-      source={tabId:draft.tabId,documentId:draft.documentId,origin:draft.origin,currency:market.currency};
+      source={tabId:draft.tabId,documentId:draft.documentId,origin:draft.origin,currency:market.currency,country:market.country};
       factor=rates[source.currency];sent=false;
       el("pay-market").textContent=market.country+" ("+market.currency+")";el("go-shop").textContent="กลับไปแท็บร้าน ↗";reset();
     }
