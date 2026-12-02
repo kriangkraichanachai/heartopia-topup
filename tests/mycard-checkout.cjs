@@ -59,9 +59,10 @@ test("60 diamonds: compares references, binds MyCard to the shop and rechecks be
   const nextPage = context.waitForEvent("page");
   await browserCdp.send("Extensions.triggerAction", {id:extensionId, targetId:shopTab.targetId});
   const panel = await nextPage;
-  await panel.locator('#import-market option[value="game-usd"]').waitFor({state:"attached"});
+  await panel.locator('#import-market option[value="game-tw"]').waitFor({state:"attached"});
+  assert.equal(await panel.locator('#import-market option[value="game-usd"], #import-market option[value="game-us"]').count(), 0);
   assert.equal(await panel.locator('#import-market option[value="game-jpy"]').count(), 1);
-  for (const code of ["jp","us","th","tw","ph","my","kr","id","pk"]) {
+  for (const code of ["jp","th","tw","ph","my","kr","id","pk"]) {
     assert.equal(await panel.locator(`#import-market option[value="game-${code}"]`).count(), 1);
   }
   await panel.locator("#import-market").selectOption("game-tw");
