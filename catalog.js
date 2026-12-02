@@ -1,3 +1,4 @@
+import {shopPrices} from "./shop-prices.js";
 import { markets, packs, readPrices } from "./markets.js";
 import { checkoutPanel } from "./checkout.js";
 
@@ -31,13 +32,13 @@ for (const [code,country,currency] of targetMarkets) {
     shopMarkets.push({id:"game-"+code,country,currency,shop:"ร้าน XD",prices:{}});
   }
 }
-const existingCurrencies = new Set(markets.map(m => m.currency));
+const existingCurrencies = new Set(shopMarkets.map(m => m.currency));
 for (const currency of Intl.supportedValuesOf("currency")) {
   if (currency === "USD" || existingCurrencies.has(currency)) continue;
   shopMarkets.push({id:"game-"+currency.toLowerCase(),country:"หน้าร้าน "+currency,currency,shop:"ร้าน XD",prices:{}});
 }
 for (const m of shopMarkets) {
-  const saved=cached(m.id);
+  const saved=[cached(m.id),cached("game-"+m.currency.toLowerCase())].filter(Boolean).sort((a,b)=>b.time-a.time)[0];
   if (validAmount(saved?.time) && saved.time<=Date.now() && saved.prices &&
       ["https://webpay.xd.com","https://webpay.starforce.tw"].includes(saved.origin)) {
     m.url=saved.origin+"/heartopia";
@@ -59,7 +60,7 @@ function offers(pack) {
     const amount = (saved ? saved.prices : m.prices)[pack.id];
     if (!validAmount(amount) || !validAmount(fx.rates[m.currency])) return [];
     return [{m, amount, cents:Math.round(amount / fx.rates[m.currency] * 100),
-      date:saved ? "อ่านราคา "+dateText(saved.time) : m.date}];
+      date:saved ? "อ่านราคา "+dateText(saved.times?.[pack.id] ?? saved.time) : m.date}];
   }).sort((a,b)=>a.cents-b.cents);
 }
 function lowest(rows) {
@@ -201,55 +202,63 @@ async function refreshPrices() {
 }
 el("refresh-prices").onclick=refreshPrices;
 
+function applyShopPrice(row) {
+  const market=shopMarkets.find(m=>m.currency===row.currency);
+  if (!market || !validAmount(row.amount)) return;
+  const prev=quotes.get(market.id);
+  const previousTime=prev?.times?.[row.packId] ?? (prev?.prices?.[row.packId] ? prev.time : 0);
+  if (previousTime > row.time) return;
+  const times=prev?.times || Object.fromEntries(Object.keys(prev?.prices || {}).map(id=>[id,prev.time]));
+  quotes.set(market.id,{time:Math.max(prev?.time || 0,row.time),origin:row.origin,
+    prices:{...prev?.prices,[row.packId]:row.amount},times:{...times,[row.packId]:row.time}});
+  market.url=row.origin+"/heartopia";
+}
+if (globalThis.chrome?.storage?.local) {
+  chrome.storage.onChanged.addListener((changes,area)=>{
+    if (area!=="local") return;
+    for (const [key,change] of Object.entries(changes)) {
+      if (key.startsWith("xd.price.") && change.newValue) applyShopPrice(change.newValue);
+    }
+    render();
+  });
+  chrome.storage.local.get(null).then(data=>{
+    for (const [key,row] of Object.entries(data)) if (key.startsWith("xd.price.")) applyShopPrice(row);
+    render();
+  });
+}
+
 async function importShop() {
   const id=location.hash.match(/^#import=([a-f0-9-]{36})$/i)?.[1];
   if (!id) return;
   const draft=(await chrome.storage.session.get(id))[id];
   el("shop-import").hidden=false;
-  const message=el("import-status"), button=el("save-import"), select=el("import-market");
-  button.disabled=true;
+  const message=el("import-status"), select=el("import-market");
   el("market-label").hidden=true;
   message.textContent="ยังอ่านราคาแพ็กที่เทียบได้จากแท็บร้านไม่ได้ เปิดหน้าที่เห็นชื่อแพ็กและราคาแล้วกดไอคอนอีกครั้ง";
   if (!Array.isArray(draft?.rows) || Date.now()-draft.time>30*60*1000) return;
-  const aliases={THB:["THB","฿"],TWD:["TWD","NTD","NT$"],SGD:["SGD","S$"],MYR:["MYR","RM"],PHP:["PHP","₱"]};
-  const candidates=new Map();
-  for (const m of shopMarkets) {
-    if (draft.origin==="https://webpay.starforce.tw" && m.currency!=="TWD") continue;
-    const prices={};
-    for (const [name,raw] of draft.rows) {
-      const title=name.trim().replace(/\s*\+\s*/g,"+");
-      const pack=packs.find(p=>title===p.name) || packs.find(p=>p.id===(
-        title.match(/^(\d+(?:\+\d+)?)\s*(?:Heart Diamonds?|心鑽|เพชรหัวใจ)$/i)?.[1] ||
-        title.match(/^GAMG (Junior|Formal) Membership$/i)?.[1].toLowerCase()));
-      if (!pack) continue;
-      const price=raw.trim().toUpperCase();
-      const symbol=(aliases[m.currency] || [m.currency]).find(s=>price.startsWith(s)||price.endsWith(s));
-      if (!symbol) continue;
-      const value=price.replace(symbol,"").trim();
-      if (!/^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,2})?$/.test(value)) continue;
-      const amount=Number(value.replaceAll(",",""));
-      if (validAmount(amount)) prices[pack.id]=amount;
-    }
-    if (Object.keys(prices).length) candidates.set(m,prices);
-  }
+  const candidates=shopPrices(draft);
   if (!candidates.size) return;
-  el("market-label").hidden=false;
-  select.add(new Option("ยืนยันประเทศตามหน้าร้าน",""));
-  for (const [m] of candidates) select.add(new Option(m.country+" · "+m.currency,m.id));
-  message.textContent="ยืนยันประเทศที่เห็นในร้านเพื่อบันทึกราคาต่อแพ็ก";
-  select.onchange=()=>{button.disabled=!select.value;};
-  button.onclick=async()=>{
-    const m=shopMarkets.find(item=>item.id===select.value);
-    if (!m || !candidates.has(m)) return;
-    const entry={origin:draft.origin,time:draft.time,prices:candidates.get(m)};
-    m.url=entry.origin+"/heartopia"; quotes.set(m.id,entry); remember(m.id,entry);
-    checkout.connect(draft,m,fx.rates);
-    render(); button.disabled=true; select.disabled=true;
-    message.textContent="เพิ่มราคา "+Object.keys(entry.prices).length+" แพ็กจาก "+m.country+" แล้ว";
-    if (!validAmount(fx.rates[m.currency])) message.textContent+=" · รอเรท "+m.currency+" เพื่อเทียบเป็นบาท กดอัปเดตราคาและเรท";
-    await chrome.storage.session.remove(id);
-    history.replaceState(null,"",location.pathname);
+  for (const [currency,prices] of candidates) {
+    for (const [packId,amount] of Object.entries(prices)) {
+      applyShopPrice({currency,packId,amount,time:draft.time,origin:draft.origin});
+    }
+  }
+  render();
+  const choices=shopMarkets.filter(m=>candidates.has(m.currency));
+  const connect = market => {
+    checkout.connect(draft,market,fx.rates);
+    message.textContent="เทียบราคาแล้ว · ช่องทางชำระจากแท็บร้าน "+market.currency;
   };
+  if (choices.length===1) connect(choices[0]);
+  else {
+    el("market-label").hidden=false;
+    select.add(new Option("เลือกสกุลเงินที่จะชำระ",""));
+    for (const m of choices) select.add(new Option(m.country+" · "+m.currency,m.id));
+    message.textContent="เพิ่มราคาทุกสกุลที่รองรับแล้ว เลือกสกุลเงินเฉพาะเมื่อจะชำระ";
+    select.onchange=()=>{const market=choices.find(m=>m.id===select.value);if(market) connect(market);};
+  }
+  await chrome.storage.session.remove(id);
+  history.replaceState(null,"",location.pathname);
 }
 render();
 window.addEventListener("hashchange",()=>{

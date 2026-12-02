@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "เติมเกม heartopia",
-  "version": "1.10.1",
+  "version": "1.11.0",
   "description": "เปรียบเทียบราคาแพ็ก Heartopia หลายประเทศเป็นเงินบาท",
   "permissions": [
     "storage",
@@ -24,8 +24,13 @@
     "128": "icons/heartopia-128.png"
   },
   "background": {
+    "type":"module",
     "service_worker": "background.js"
   },
+  "content_scripts": [{
+    "matches":["https://webpay.xd.com/heartopia*","https://webpay.starforce.tw/heartopia*"],
+    "js":["observe-shop.js"]
+  }],
   "optional_host_permissions": ["https://htp.i-amservice.com/*"],
   "host_permissions": [
     "https://open.er-api.com/*",
